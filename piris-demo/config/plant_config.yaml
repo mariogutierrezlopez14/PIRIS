@@ -1,0 +1,73 @@
+# PIRIS demo — configuración de planta (seed). La fuente de verdad en ejecución es PostgreSQL.
+timing:
+  sample_period_s: 1          # el simulador publica 1 valor/s por sensor
+  eval_period_s: 5            # cada 5 s se evalúa cada activo
+  window_s: 30                # ventana deslizante para features
+  sensor_timeout_s: 5         # sin datos durante 5 s -> sensor OFFLINE
+  persistence_evals: 3        # 3 evaluaciones anómalas seguidas -> anomalía confirmada
+  clear_evals: 6              # 6 evaluaciones normales seguidas -> anomalía despejada
+  min_deviation_gate: 0.05    # |d| mínimo para confirmar (evita falsas alarmas puramente estadísticas)
+  symptom_threshold: 0.10     # |d| >= 0.10 -> síntoma HIGH/LOW
+  hi_critical: 0.25           # HI <= 0.25 -> CRITICAL
+  eta_critical_s: 120         # predicción de cruce de límite < 120 s -> CRITICAL
+  trend_window_evals: 18      # 18 evaluaciones (90 s) para la regresión de tendencia
+  trend_min_r2: 0.80
+  verification_window_s: 120  # ventana de verificación post-reparación
+  verification_grace_s: 30    # se ignoran los primeros 30 s (la ventana aún contiene datos previos)
+  chattering_max_transitions: 5
+  chattering_window_s: 60
+
+priority_thresholds:
+  CRITICAL: 150
+  WARNING: 60
+
+assets:
+  - id: P-01
+    name: Bomba de refrigeración
+    type: PUMP
+    area: cooling
+    category: AUXILIARY
+    criticality: 5
+    layout: {x: 110, y: 200}
+    sensors:
+      - {variable: flow,         unit: l/min, nominal: 120.0, noise_sd: 1.5,  alarm_low: 80.0, alarm_high: 150.0, phys_min: 0,   phys_max: 300, max_step: 15}
+      - {variable: pressure,     unit: bar,   nominal: 4.0,   noise_sd: 0.05, alarm_low: 2.8,  alarm_high: 5.5,   phys_min: 0,   phys_max: 16,  max_step: 0.6}
+      - {variable: vibration,    unit: mm/s,  nominal: 2.0,   noise_sd: 0.15, alarm_low: null, alarm_high: 7.1,   phys_min: 0,   phys_max: 50,  max_step: 1.5}
+      - {variable: bearing_temp, unit: °C,    nominal: 50.0,  noise_sd: 0.4,  alarm_low: null, alarm_high: 80.0,  phys_min: -20, phys_max: 200, max_step: 4}
+      - {variable: current,      unit: A,     nominal: 15.0,  noise_sd: 0.2,  alarm_low: 10.0, alarm_high: 19.0,  phys_min: 0,   phys_max: 100, max_step: 2}
+
+  - id: CNC-01
+    name: Fresadora CNC 1
+    type: CNC
+    area: machining
+    category: PRODUCTION
+    criticality: 5
+    layout: {x: 420, y: 80}
+    sensors: &cnc_sensors
+      - {variable: coolant_temp,    unit: °C,   nominal: 22.0, noise_sd: 0.2,  alarm_low: null, alarm_high: 30.0, phys_min: -10, phys_max: 120, max_step: 2}
+      - {variable: spindle_temp,    unit: °C,   nominal: 35.0, noise_sd: 0.3,  alarm_low: null, alarm_high: 55.0, phys_min: -10, phys_max: 150, max_step: 3}
+      - {variable: spindle_vib,     unit: mm/s, nominal: 1.5,  noise_sd: 0.1,  alarm_low: null, alarm_high: 4.5,  phys_min: 0,   phys_max: 50,  max_step: 1}
+      - {variable: spindle_current, unit: A,    nominal: 20.0, noise_sd: 0.4,  alarm_low: null, alarm_high: 28.0, phys_min: 0,   phys_max: 100, max_step: 4}
+
+  - id: CNC-02
+    name: Fresadora CNC 2
+    type: CNC
+    area: machining
+    category: PRODUCTION
+    criticality: 4
+    layout: {x: 420, y: 200}
+    sensors: *cnc_sensors
+
+  - id: CNC-03
+    name: Fresadora CNC 3
+    type: CNC
+    area: machining
+    category: PRODUCTION
+    criticality: 3
+    layout: {x: 420, y: 320}
+    sensors: *cnc_sensors
+
+dependencies:
+  - {source: P-01, target: CNC-01, kind: coolant_supply}
+  - {source: P-01, target: CNC-02, kind: coolant_supply}
+  - {source: P-01, target: CNC-03, kind: coolant_supply}

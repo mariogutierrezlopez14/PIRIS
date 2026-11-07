@@ -1,0 +1,7 @@
+data/
+models/
+node_modules/
+__pycache__/
+.venv/
+.pytest_cache/
+frontend/dist/

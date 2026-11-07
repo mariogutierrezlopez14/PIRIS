@@ -1,0 +1,51 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0.18
+    ports: ["1883:1883"]
+    volumes:
+      - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: piris
+      POSTGRES_PASSWORD: piris
+      POSTGRES_DB: piris
+    ports: ["5432:5432"]
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U piris -d piris"]
+      interval: 3s
+      retries: 20
+
+  simulator:
+    build: ./simulator
+    depends_on: [mosquitto]
+    environment:
+      MQTT_HOST: mosquitto
+      PLANT_CONFIG: /app/config/plant_config.yaml
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data
+
+  backend:
+    build: ./backend
+    depends_on:
+      mosquitto: {condition: service_started}
+      db: {condition: service_healthy}
+    environment:
+      MQTT_HOST: mosquitto
+      DATABASE_URL: postgresql://piris:piris@db:5432/piris
+      PLANT_CONFIG: /app/config/plant_config.yaml
+      KNOWLEDGE_BASE: /app/config/knowledge_base.yaml
+      MODELS_DIR: /app/models
+    ports: ["8000:8000"]
+    volumes:
+      - ./config:/app/config:ro
+      - ./models:/app/models
+      - ./data:/app/data
+
+volumes:
+  pgdata: {}

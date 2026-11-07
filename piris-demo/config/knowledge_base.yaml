@@ -1,0 +1,159 @@
+# PIRIS demo — base de conocimiento (tabla FMEA + síntomas). Vocabulario inspirado en ISO 14224.
+# S, O, D en escala 1-10 (AIAG-VDA). O alimenta también la probabilidad a priori del diagnóstico.
+# symptoms: estado esperado de cada variable cuando ocurre el modo (LOW / NORMAL / HIGH).
+symptom_model:
+  p_expected: 0.80        # P(síntoma observado = esperado | modo)
+  p_other: 0.10           # P(cada uno de los otros dos estados | modo)
+  min_confidence: 0.75    # por debajo -> "causa no identificada"
+
+failure_modes:
+  # ---------------- BOMBA ----------------
+  - code: PUMP_IMPELLER_WEAR
+    asset_type: PUMP
+    category: MECHANICAL
+    name: Desgaste del rodete / cavitación
+    S: 8
+    O: 4
+    D: 4
+    specialty: MECH
+    action: >-
+      Comprobar NPSH disponible (nivel del depósito, válvula de aspiración abierta).
+      Inspeccionar el rodete por erosión/cavitación y sustituirlo si procede.
+    symptoms: {flow: LOW, pressure: LOW, vibration: HIGH, bearing_temp: NORMAL, current: NORMAL}
+
+  - code: PUMP_BEARING_WEAR
+    asset_type: PUMP
+    category: MECHANICAL
+    name: Desgaste de rodamiento del motor/bomba
+    S: 7
+    O: 5
+    D: 3
+    specialty: MECH
+    action: >-
+      Verificar lubricación del rodamiento. Análisis espectral de vibraciones.
+      Planificar sustitución del rodamiento del lado accionamiento.
+    symptoms: {flow: NORMAL, pressure: NORMAL, vibration: HIGH, bearing_temp: HIGH, current: HIGH}
+
+  - code: PUMP_FILTER_CLOGGING
+    asset_type: PUMP
+    category: MECHANICAL
+    name: Obstrucción del filtro de aspiración
+    S: 6
+    O: 6
+    D: 3
+    specialty: FLUID
+    action: >-
+      Limpiar o sustituir el filtro de aspiración. Purgar el circuito y comprobar el estado del refrigerante.
+    symptoms: {flow: LOW, pressure: LOW, vibration: NORMAL, bearing_temp: NORMAL, current: LOW}
+
+  - code: PUMP_UNKNOWN
+    asset_type: PUMP
+    category: MECHANICAL
+    name: Causa no identificada
+    secondary_candidate: true   # puede ser consecuencia de un fallo aguas arriba
+    S: 5
+    O: 2
+    D: 5
+    specialty: MECH
+    action: Inspección general de la bomba y revisión de las variables desviadas.
+    symptoms: {}           # vacío = distribución uniforme (modo "cajón de sastre")
+
+  # ---------------- CNC ----------------
+  - code: CNC_TOOL_WEAR
+    asset_type: CNC
+    category: MECHANICAL
+    name: Desgaste de herramienta de corte
+    S: 6
+    O: 6
+    D: 3
+    specialty: TOOL
+    action: >-
+      Sustituir la herramienta de corte. Revisar parámetros de corte (avance y velocidad) y vida útil configurada.
+    symptoms: {coolant_temp: NORMAL, spindle_temp: HIGH, spindle_vib: HIGH, spindle_current: HIGH}
+
+  - code: CNC_SPINDLE_BEARING
+    asset_type: CNC
+    category: MECHANICAL
+    name: Desgaste de rodamientos del husillo
+    S: 8
+    O: 3
+    D: 4
+    specialty: MECH
+    action: >-
+      Análisis de vibraciones del cabezal. Revisar precarga y lubricación de rodamientos del husillo.
+    symptoms: {coolant_temp: NORMAL, spindle_temp: HIGH, spindle_vib: HIGH, spindle_current: NORMAL}
+
+  - code: CNC_INSUFFICIENT_COOLING
+    asset_type: CNC
+    category: MECHANICAL
+    name: Refrigeración insuficiente
+    secondary_candidate: true
+    S: 5
+    O: 4
+    D: 3
+    specialty: FLUID
+    action: >-
+      Verificar el suministro de refrigerante (bomba P-01, filtro, válvulas) y la concentración de taladrina.
+    symptoms: {coolant_temp: HIGH, spindle_temp: HIGH, spindle_vib: NORMAL, spindle_current: NORMAL}
+
+  - code: CNC_UNKNOWN
+    asset_type: CNC
+    category: MECHANICAL
+    name: Causa no identificada
+    secondary_candidate: true
+    S: 5
+    O: 2
+    D: 5
+    specialty: MECH
+    action: Inspección general de la máquina y revisión de las variables desviadas.
+    symptoms: {}
+
+  # ---------------- INSTRUMENTACIÓN / COMUNICACIONES (cualquier activo) ----------------
+  - code: SENSOR_OUT_OF_RANGE
+    asset_type: ANY
+    category: SENSOR
+    name: Valor físicamente imposible
+    S: 4
+    O: 4
+    D: 2
+    specialty: INSTR
+    action: Revisar cableado y alimentación del sensor; recalibrar o sustituir.
+  - code: SENSOR_STUCK
+    asset_type: ANY
+    category: SENSOR
+    name: Sensor congelado (valor constante)
+    S: 4
+    O: 4
+    D: 3
+    specialty: INSTR
+    action: Comprobar el transmisor y el convertidor A/D; reiniciar o sustituir el sensor.
+  - code: SENSOR_ERRATIC
+    asset_type: ANY
+    category: SENSOR
+    name: Lecturas erráticas (picos)
+    S: 4
+    O: 4
+    D: 3
+    specialty: INSTR
+    action: Revisar apantallamiento y conexiones del sensor; comprobar interferencias.
+  - code: COMM_LOSS
+    asset_type: ANY
+    category: COMMUNICATION
+    name: Pérdida de comunicación
+    S: 5
+    O: 3
+    D: 2
+    specialty: INSTR
+    action: Comprobar alimentación del dispositivo, red y gateway; revisar el broker MQTT.
+
+specialties:
+  MECH: Mecánico
+  FLUID: Fluidos / refrigeración
+  TOOL: Herramientas / operario CNC
+  INSTR: Instrumentación y comunicaciones
+
+technicians:
+  - {id: T-01, name: Laura Martín, specialty: MECH}
+  - {id: T-02, name: Javier Ruiz, specialty: INSTR}
+  - {id: T-03, name: Ana López, specialty: FLUID}
+  - {id: T-04, name: Pablo Sanz, specialty: TOOL}
