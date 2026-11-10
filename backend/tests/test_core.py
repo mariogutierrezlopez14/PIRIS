@@ -124,3 +124,31 @@ def test_priority_examples():
     assert p["score"] == pytest.approx(64.8) and p["priority"] == "WARNING"
     p = priority(6, 6, 3, "CNC-01", g, hi=0.5, thresholds=CFG["priority_thresholds"])
     assert p["score"] == pytest.approx(162.0) and p["priority"] == "CRITICAL"
+
+# ---------------- casos límite (edge cases - K2) ----------------
+def test_diagnosis_partial_evidence_when_sensor_fails():
+    """Caso Límite 1: Sensor caído/inválido. Solo llega evidencia parcial."""
+    dg = Diagnoser("PUMP", list(PUMP), KB)
+    # Solo enviamos flow y pressure (vibration, bearing_temp y current no están disponibles)
+    partial_symptoms = {"flow": "LOW", "pressure": "LOW"}
+    res = dg.diagnose(partial_symptoms)
+    assert "failure_mode" in res
+    assert res["evidence"] == partial_symptoms
+
+
+def test_scoring_boundary_hi_values():
+    """Caso Límite 2: HI = 1.0 (salud perfecta) vs HI = 0.0 (degradación total)."""
+    g = build_graph(CFG)
+    # HI = 1.0 -> multiplicador (2 - 1.0) = 1.0
+    p_healthy = priority(8, 4, 4, "P-01", g, hi=1.0, thresholds=CFG["priority_thresholds"])
+    # HI = 0.0 -> multiplicador (2 - 0.0) = 2.0 (el score se duplica)
+    p_critical = priority(8, 4, 4, "P-01", g, hi=0.0, thresholds=CFG["priority_thresholds"])
+    assert p_critical["score"] == pytest.approx(p_healthy["score"] * 2)
+
+
+def test_scoring_isolated_asset_no_downstream():
+    """Caso Límite 3: Activo final sin dependencias aguas abajo (CNC-03)."""
+    g = build_graph(CFG)
+    assert downstream(g, "CNC-03") == []
+    p = priority(6, 6, 3, "CNC-03", g, hi=1.0, thresholds=CFG["priority_thresholds"])
+    assert p["impact_factor"] == 1.0
