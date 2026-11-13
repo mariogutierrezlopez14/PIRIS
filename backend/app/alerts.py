@@ -238,3 +238,66 @@ class AlertManager:
         if old_alert.get("failure_mode") != new_fields.get("failure_mode"):
             changes["DIAGNOSIS_CHANGED"] = {"from": old_alert.get("failure_mode"), "to": new_fields.get("failure_mode")}
         return changes
+
+
+    async def on_quality_event(self, ev: Dict[str, Any]) -> None:
+        """Procesa eventos de calidad de datos (SENSOR / COMMUNICATION) — §8.7 (K4)."""
+        cat = "COMMUNICATION" if ev.get("code") == "COMM_LOSS" else "SENSOR"
+        sensor_id = None if cat == "COMMUNICATION" else ev.get("sensor_id")
+        key = (ev["asset_id"], cat, sensor_id)
+        alert = self.open.get(key)
+
+        if ev.get("kind") == "FAULT":
+            if alert is None:
+                kb_mode = next(
+                    (m for m in self.kb["failure_modes"] if m["code"] == ev.get("code")),
+                    {"S": 4, "O": 4, "D": 3, "action": "Revisar instrumento", "specialty": "INSTR"},
+                )
+                sensors_list = [ev["sensor_id"]] if cat == "COMMUNICATION" and ev.get("sensor_id") else []
+                fields = {
+                    "asset_id": ev["asset_id"],
+                    "sensor_id": sensor_id,
+                    "category": cat,
+                    "status": "ACTIVE",
+                    "priority": "WARNING" if cat == "COMMUNICATION" else "INFO",
+                    "score": float(kb_mode["S"] * kb_mode["O"] * kb_mode["D"]),
+                    "failure_mode": ev.get("code"),
+                    "s": kb_mode["S"],
+                    "o": kb_mode["O"],
+                    "d": kb_mode["D"],
+                    "criticality": self.twin.assets[ev["asset_id"]]["criticality"],
+                    "impact_factor": 1.0,
+                    "hi": 1.0,
+                    "affected_assets": [],
+                    "parent_alert_id": None,
+                    "diagnosis": {
+                        "identified": True,
+                        "failure_mode": ev.get("code"),
+                        "name": f"Incidencia de instrumentación: {ev.get('code')}",
+                        "confidence": 1.0,
+                        "action": kb_mode["action"],
+                        "specialty": kb_mode["specialty"],
+                        **({"sensors": sensors_list} if cat == "COMMUNICATION" else {}),
+                    },
+                    "deviations": {},
+                }
+                alert = await self._create(key, fields)
+                await self.hub.broadcast({"type": "alert", "action": "created", "alert": alert})
+            elif cat == "COMMUNICATION" and ev.get("sensor_id"):
+                sensors_list = alert["diagnosis"].setdefault("sensors", [])
+                if ev["sensor_id"] not in sensors_list:
+                    sensors_list.append(ev["sensor_id"])
+                    await self._update(alert, {"diagnosis": alert["diagnosis"]}, {})
+                    await self.hub.broadcast({"type": "alert", "action": "updated", "alert": alert})
+
+        else:  # RESTORED
+            if alert and alert.get("status") == "ACTIVE":
+                if cat == "COMMUNICATION" and ev.get("sensor_id"):
+                    sensors_list = alert["diagnosis"].get("sensors", [])
+                    if ev["sensor_id"] in sensors_list:
+                        sensors_list.remove(ev["sensor_id"])
+                    if sensors_list:
+                        await self._update(alert, {"diagnosis": alert["diagnosis"]}, {})
+                        await self.hub.broadcast({"type": "alert", "action": "updated", "alert": alert})
+                        return
+                await self._set_status(alert, "CLEARED")
