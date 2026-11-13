@@ -26,11 +26,13 @@ from app.alerts import AlertManager
 from app.api import alerts as alerts_api
 from app.api import assets as assets_api
 from app.api import simulation as simulation_api
+from app.api import workorders as workorders_api
 from app.db import Database
 from app.scoring import build_graph
 from app.seed import upsert_config
 from app.simulation import SimulationTracker, build_catalog
 from app.twin import PlantTwin
+from app.workorders import WorkOrderManager
 
 log = logging.getLogger("piris")
 MQTT_HOST = os.getenv("MQTT_HOST", "localhost")
@@ -110,7 +112,7 @@ async def periodic_loop(app: FastAPI):
                 evaluations = [twin.evaluate(aid) for aid in twin.assets]
                 for ev in evaluations:
                     await app.state.alerts.on_evaluation(ev)
-                    # HOOK: await workorders.on_evaluation(ev)  -> verificación post-reparación
+                    await app.state.workorders.on_evaluation(ev)
                     await tracker.on_evaluation(ev)           # KPI alarm_limit_at (§8.10)
                 if db is not None:
                     await db.log_states(twin.pop_state_changes())
@@ -148,7 +150,8 @@ async def lifespan(app: FastAPI):
     app.state.hub.listeners.append(app.state.sim_tracker.on_event)
     app.state.alerts = AlertManager(app.state.db, app.state.hub, app.state.twin, kb, build_graph(cfg))
     await app.state.alerts.load_open()
-    # HOOK: app.state.workorders = WorkOrderManager(...)
+    app.state.workorders = WorkOrderManager(app.state.db, app.state.hub, app.state.twin, app.state.alerts, kb)
+    await app.state.workorders.load_verifying()
 
     tasks = [asyncio.create_task(mqtt_loop(app)), asyncio.create_task(periodic_loop(app))]
     yield
@@ -165,7 +168,7 @@ app = FastAPI(title="PIRIS demo API", lifespan=lifespan)
 app.include_router(assets_api.router)
 app.include_router(simulation_api.router)
 app.include_router(alerts_api.router)
-# HOOK: app.include_router(workorders_api.router)
+app.include_router(workorders_api.router)
 
 
 @app.websocket("/ws")
