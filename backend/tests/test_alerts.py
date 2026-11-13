@@ -127,3 +127,104 @@ async def test_comm_loss_grouping_by_asset(manager):
 
     await manager.on_quality_event({"asset_id": "CNC-03", "sensor_id": sensors[3], "kind": "RESTORED", "code": "COMM_LOSS"})
     assert ("CNC-03", "COMMUNICATION", None) not in manager.open
+
+# ---------------- Rutas REST de Alertas (K5) ----------------
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from app.api import alerts as alerts_api
+
+
+class _FakeConn:
+    def __init__(self, alerts_rows, events_rows=None):
+        self._alerts = alerts_rows
+        self._events = events_rows or []
+
+    async def fetch(self, query, *args):
+        if "FROM alert_events" in query:
+            return [e for e in self._events if e["alert_id"] == args[0]]
+        if "parent_alert_id = $1" in query:
+            return [a for a in self._alerts if a.get("parent_alert_id") == args[0]]
+        rows = list(self._alerts)
+        if "status IN ('ACTIVE', 'IN_PROGRESS')" in query:
+            rows = [a for a in rows if a["status"] in ("ACTIVE", "IN_PROGRESS")]
+        if "parent_alert_id IS NULL" in query:
+            rows = [a for a in rows if a.get("parent_alert_id") is None]
+        return sorted(rows, key=lambda x: x["score"], reverse=True)
+
+    async def fetchrow(self, query, *args):
+        return next((a for a in self._alerts if a["id"] == args[0]), None)
+
+
+class _FakeAcquire:
+    def __init__(self, conn):
+        self._conn = conn
+
+    async def __aenter__(self):
+        return self._conn
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _FakeDB:
+    def __init__(self, alerts_rows, events_rows=None):
+        self.pool = SimpleNamespace(acquire=lambda: _FakeAcquire(_FakeConn(alerts_rows, events_rows)))
+
+
+def _make_test_client(alerts_rows=None, events_rows=None):
+    test_app = FastAPI()
+    test_app.include_router(alerts_api.router)
+    test_app.state.kb = KB
+    test_app.state.db = _FakeDB(alerts_rows or [], events_rows or [])
+    return TestClient(test_app)
+
+
+def test_rest_list_alerts_filters_and_sorting():
+    rows = [
+        {"id": 1, "asset_id": "P-01", "status": "ACTIVE", "score": 210.0, "parent_alert_id": None},
+        {"id": 2, "asset_id": "CNC-01", "status": "ACTIVE", "score": 66.0, "parent_alert_id": 1},
+        {"id": 3, "asset_id": "CNC-02", "status": "CLOSED", "score": 120.0, "parent_alert_id": None},
+    ]
+    client = _make_test_client(rows)
+
+    # Por defecto status=open & include_secondary=true -> id 1 y id 2 ordenados por score desc
+    res = client.get("/api/v1/alerts")
+    assert res.status_code == 200
+    assert [a["id"] for a in res.json()] == [1, 2]
+
+    # include_secondary=false -> filtra la hija (id 2)
+    res_no_sec = client.get("/api/v1/alerts?include_secondary=false")
+    assert [a["id"] for a in res_no_sec.json()] == [1]
+
+    # status=all -> incluye la cerrada (id 3)
+    res_all = client.get("/api/v1/alerts?status=all")
+    assert [a["id"] for a in res_all.json()] == [1, 3, 2]
+
+
+def test_rest_alert_detail_and_404():
+    rows = [
+        {"id": 10, "asset_id": "P-01", "status": "ACTIVE", "score": 200.0, "parent_alert_id": None},
+        {"id": 11, "asset_id": "CNC-01", "status": "ACTIVE", "score": 65.0, "parent_alert_id": 10},
+    ]
+    events = [{"id": 1, "alert_id": 10, "ts": "2026-01-01T00:00:00Z", "kind": "CREATED", "detail": {}}]
+    client = _make_test_client(rows, events)
+
+    res = client.get("/api/v1/alerts/10")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["id"] == 10
+    assert len(body["events"]) == 1
+    assert [c["id"] for c in body["children"]] == [11]
+
+    res_404 = client.get("/api/v1/alerts/999")
+    assert res_404.status_code == 404
+
+
+def test_rest_list_technicians():
+    client = _make_test_client()
+    res = client.get("/api/v1/technicians")
+    assert res.status_code == 200
+    techs = res.json()
+    assert len(techs) == 4
+    assert techs[0]["id"] == "T-01"
+    assert techs[0]["specialty_name"] == "Mecánico"
