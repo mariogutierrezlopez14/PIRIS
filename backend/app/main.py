@@ -22,9 +22,12 @@ import aiomqtt
 import yaml
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from app.alerts import AlertManager
+from app.api import alerts as alerts_api
 from app.api import assets as assets_api
 from app.api import simulation as simulation_api
 from app.db import Database
+from app.scoring import build_graph
 from app.seed import upsert_config
 from app.simulation import SimulationTracker, build_catalog
 from app.twin import PlantTwin
@@ -81,7 +84,7 @@ async def mqtt_loop(app: FastAPI):
                         db.add_telemetry(payload)          # se guarda todo, también lo no fiable (§8.9)
                     for ev in twin.on_measurement(payload):
                         await hub.broadcast({"type": "sensor_quality", **ev})
-                        # HOOK: await alerts.on_quality_event(ev)  -> alertas SENSOR (crear/cerrar)
+                        await app.state.alerts.on_quality_event(ev)
         except aiomqtt.MqttError as exc:
             app.state.mqtt = None
             log.warning("MQTT desconectado (%s); reintento en 3 s", exc)
@@ -98,7 +101,7 @@ async def periodic_loop(app: FastAPI):
         try:
             for ev in twin.check_timeouts():
                 await hub.broadcast({"type": "sensor_quality", **ev})
-                # HOOK: await alerts.on_quality_event(ev)  -> alertas COMMUNICATION
+                await app.state.alerts.on_quality_event(ev)
             if db is not None:
                 await db.flush_telemetry()
             snap = twin.snapshot()
@@ -106,7 +109,7 @@ async def periodic_loop(app: FastAPI):
             if tick % tm["eval_period_s"] == 0:
                 evaluations = [twin.evaluate(aid) for aid in twin.assets]
                 for ev in evaluations:
-                    # HOOK: await alerts.on_evaluation(ev)      -> alertas MECHANICAL
+                    await app.state.alerts.on_evaluation(ev)
                     # HOOK: await workorders.on_evaluation(ev)  -> verificación post-reparación
                     await tracker.on_evaluation(ev)           # KPI alarm_limit_at (§8.10)
                 if db is not None:
@@ -143,7 +146,8 @@ async def lifespan(app: FastAPI):
     app.state.sim_catalog = build_catalog(cfg, kb)
     app.state.sim_tracker = SimulationTracker(app.state.db, app.state.hub, app.state.sim_catalog)
     app.state.hub.listeners.append(app.state.sim_tracker.on_event)
-    # HOOK: app.state.alerts = AlertManager(app.state.db, app.state.hub, app.state.twin, kb, graph)
+    app.state.alerts = AlertManager(app.state.db, app.state.hub, app.state.twin, kb, build_graph(cfg))
+    await app.state.alerts.load_open()
     # HOOK: app.state.workorders = WorkOrderManager(...)
 
     tasks = [asyncio.create_task(mqtt_loop(app)), asyncio.create_task(periodic_loop(app))]
@@ -160,7 +164,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="PIRIS demo API", lifespan=lifespan)
 app.include_router(assets_api.router)
 app.include_router(simulation_api.router)
-# HOOK: app.include_router(alerts_api.router); app.include_router(workorders_api.router)
+app.include_router(alerts_api.router)
+# HOOK: app.include_router(workorders_api.router)
 
 
 @app.websocket("/ws")
