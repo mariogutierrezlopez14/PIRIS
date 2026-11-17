@@ -16,12 +16,9 @@ Simulador ──MQTT──▶ Mosquitto ──▶ Backend FastAPI ──▶ Post
 ```bash
 docker compose build
 
-# 1) Datos normales + entrenamiento (la primera vez, o si cambia plant_config.yaml o el simulador)
-docker compose run --rm simulator python -m sim.generate --config /app/config/plant_config.yaml \
-       --seconds 3600 --seed 1 --out /app/data/normal.csv
-docker compose run --rm backend python -m app.training.train --config /app/config/plant_config.yaml \
-       --data /app/data/normal.csv --out /app/models
-#   -> PUMP: 715 ventanas, umbral≈0.58 · CNC: 2145 ventanas, umbral≈0.60
+# 1) Datos normales + entrenamiento + verificación (la primera vez, o si cambia plant_config.yaml o el simulador)
+docker compose --profile train run --rm trainer
+#   -> PUMP: 715 ventanas, umbral≈0.58 · CNC: 2145 ventanas, umbral≈0.60 · «Modelos OK»
 
 # 2) Arrancar (mosquitto, db, simulator, backend)
 docker compose up -d
@@ -32,8 +29,13 @@ python tools/smoke_check.py                      # comprobación de integración
 cd frontend && npm install && npm run dev        # http://localhost:5173
 ```
 
+## Entrenamiento (M3)
+
 Entrenad siempre **dentro del contenedor del backend**, para que la versión de scikit-learn que crea el modelo
-sea la misma que lo carga.
+sea la misma que lo carga. El servicio `trainer` (solo se lanza a mano, no arranca con `up`) genera
+`data/normal.csv` con el simulador, entrena y guarda en `models/` los dos modelos y `metadata.json`
+(fecha, versión de scikit-learn y umbrales). Al final comprueba que los modelos cargan y tienen las variables
+de la configuración (`python -m app.training.check`). Si faltan los modelos, el backend lo dice al arrancar.
 
 Al arrancar, el backend se conecta a la BD (con reintentos), aplica el **seed** (`app/seed.py`: los dos YAML →
 tablas de configuración, idempotente) y empieza a guardar la telemetría por lotes cada segundo.
@@ -57,10 +59,25 @@ que necesitan la BD (`/assets/{id}/telemetry`) devuelven 503.
 ## Pruebas
 
 ```bash
-cd backend && python -m pytest -q                                   # unitarias
+python tools/ci.py                                                  # CI local: tests backend + simulador + replay (~2 min)
+cd backend && python -m pytest -q                                   # unitarias del backend
 TEST_DATABASE_URL=postgresql://piris:piris@localhost:5432/piris python -m pytest -q   # + test con BD real
-python tools/replay.py all                                          # aceptación offline (~1 min)
+cd simulator && python -m pytest -q                                 # unitarias del simulador
+python tools/replay.py all                                          # aceptación offline (~1.5 min)
 python tools/smoke_check.py                                         # con la demo arrancada
+python tools/live_check.py                                          # con la demo arrancada: 9 escenarios en vivo
+```
+
+`replay.py` comprueba al final los criterios 1–5 del §10 y sale con código 1 si alguno falla (`-q` para ver solo
+el resumen). Para pasar el CI antes de cada push: `git config core.hooksPath tools/hooks`.
+
+## Medidas (M5) y SKAB (M6)
+
+```bash
+python tools/measure_nfr.py                                         # tabla de NFR -> docs/nfr_medidos.md
+python tools/measure_nfr.py --live http://localhost:8000            # + latencia en vivo (demo arrancada)
+git clone --depth 1 https://github.com/waico/SKAB data/skab         # dataset SKAB (no se sube al repo)
+python tools/skab_eval.py                                           # precision/recall/F1 -> docs/skab_informe.md
 ```
 
 ## Comandos útiles

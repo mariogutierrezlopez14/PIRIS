@@ -47,5 +47,19 @@ services:
       - ./models:/app/models
       - ./data:/app/data
 
+  # Entrenamiento (M3): genera los datos normales y entrena con la imagen del backend.
+  # No arranca con `up`. Se lanza con: docker compose --profile train run --rm trainer
+  trainer:
+    build: ./backend
+    profiles: ["train"]
+    command: >
+      sh -c "python -m sim.generate --config /app/config/plant_config.yaml --seconds 3600 --seed 1 --out /app/data/normal.csv &&
+             python -m app.training.train --config /app/config/plant_config.yaml --data /app/data/normal.csv --out /app/models"
+    volumes:
+      - ./simulator/sim:/app/sim:ro
+      - ./config:/app/config:ro
+      - ./models:/app/models
+      - ./data:/app/data
+
 volumes:
   pgdata: {}

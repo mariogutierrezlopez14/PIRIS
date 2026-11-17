@@ -6,11 +6,11 @@ from collections import deque
 from dataclasses import asdict
 from datetime import datetime, timezone
 
-import joblib
 import numpy as np
 
 from app.detection import AssetDetector, AssetEvaluation
 from app.quality import SensorQuality
+from app.training.check import load_models
 
 
 class PlantTwin:
@@ -23,7 +23,7 @@ class PlantTwin:
         self.quality = {sid: SensorQuality(sid, s) for sid, s in self.sensor_cfg.items()}
         self.buffers = {sid: deque(maxlen=self.tm["window_s"]) for sid in self.sensor_cfg}
         self.latest: dict[str, dict] = {}                       # sensor_id -> {"value","ts"}
-        models = {t: joblib.load(f"{models_dir}/{t}.joblib") for t in {a["type"] for a in cfg["assets"]}}
+        models = load_models(models_dir, {a["type"] for a in cfg["assets"]})   # error claro si no hay modelos
         self.detectors = {aid: AssetDetector(aid, {s["variable"]: s for s in a["sensors"]}, models[a["type"]], self.tm)
                           for aid, a in self.assets.items()}
         self.state = {aid: "HEALTHY" for aid in self.assets}   # HEALTHY|WARNING|CRITICAL|OFFLINE|MAINTENANCE
