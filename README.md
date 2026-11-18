@@ -65,6 +65,7 @@ TEST_DATABASE_URL=postgresql://piris:piris@localhost:5432/piris python -m pytest
 cd simulator && python -m pytest -q                                 # unitarias del simulador
 python tools/replay.py all                                          # aceptación offline (~1.5 min)
 python tools/smoke_check.py                                         # con la demo arrancada
+python tools/e2e_flow.py                                            # ciclo completo alerta → OT → reapertura → cierre (~4 min)
 python tools/live_check.py                                          # con la demo arrancada: 9 escenarios en vivo
 ```
 
@@ -115,6 +116,14 @@ docker compose exec db psql -U piris -c "SELECT sensor_id, count(*) FROM telemet
 | `POST /simulation/repair/{asset_id}` | MANAGER | 202 |
 | `POST /simulation/reset` | MANAGER | 202 |
 | `GET /simulation/runs` | todos | filas de `simulation_runs` + `detection_latency_s` y `lead_time_s` |
+| `GET /alerts?status=open\|all&include_secondary=true` | todos | alertas ordenadas por `score` |
+| `GET /alerts/{id}` | todos | alerta + `events` (auditoría) + `children` |
+| `POST /alerts/{id}/work-orders` `{"technician_id","instructions"}` | MANAGER | 201 · 409 si ya tiene OT abierta (también `POST /work-orders` con `alert_id` en el cuerpo) |
+| `GET /technicians` | todos | técnicos con su especialidad |
+| `GET /work-orders?status=&technician_id=&asset_id=` · `GET /work-orders/{id}` | todos | órdenes de trabajo |
+| `POST /work-orders/{id}/start` | TECHNICIAN | ASSIGNED/REOPENED → IN_PROGRESS (activo en MAINTENANCE) · 409 si no aplica |
+| `POST /work-orders/{id}/save` `{"actions","components","observations"}` | TECHNICIAN | guarda el borrador |
+| `POST /work-orders/{id}/complete` `{…igual…}` | TECHNICIAN | IN_PROGRESS → IN_VERIFICATION; se reinicia el detector del activo y se verifica 120 s con ≥ 10 evaluaciones válidas |
 
 Cada cambio de un KPI se difunde por el WebSocket como `{"type": "sim_run", "run": {...}}`.
 

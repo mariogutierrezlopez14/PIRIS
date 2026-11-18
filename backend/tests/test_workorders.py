@@ -1,5 +1,6 @@
 """Tests unitarios del Gestor de Órdenes de Trabajo y Verificación 120s (K6)."""
 import os
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import pytest
 import yaml
@@ -34,6 +35,10 @@ class DummyTwin:
             "CNC-01": [s["variable"] for s in CFG["assets"][1]["sensors"]],
         }
         self.in_maintenance = set()
+        self.restarted = []
+
+    def restart_asset(self, aid):
+        self.restarted.append(aid)
 
 
 class _FakeTx:
@@ -88,11 +93,15 @@ class _FakeConn:
             wo["observations"] = args[3]
             wo["verification"] = args[4]
             return wo
-        if "UPDATE alerts" in query and "SET status = 'ACTIVE', recurrent = TRUE" in query:
+        if "UPDATE alerts" in query and "SET status = 'IN_PROGRESS', recurrent = TRUE" in query:
             a = self.state["alerts"][args[0]]
-            a["status"] = "ACTIVE"
+            a["status"] = "IN_PROGRESS"
             a["recurrent"] = True
             return a
+        if "UPDATE work_orders SET actions" in query:
+            wo = self.state["wos"][args[0]]
+            wo.update(actions=args[1], components=args[2], observations=args[3])
+            return wo
         return None
 
     async def fetch(self, query, *args):
@@ -167,6 +176,18 @@ class _FakeDB:
         self.pool = SimpleNamespace(acquire=lambda: _FakeAcquire(_FakeConn(self.state)))
 
 
+class FakeClock:
+    """Reloj inyectable (§11): avanza a mano en lugar de esperar 120 s reales."""
+    def __init__(self):
+        self.now = datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, s):
+        self.now += timedelta(seconds=s)
+
+
 @pytest.fixture
 def wo_env():
     hub = DummyHub()
@@ -175,8 +196,14 @@ def wo_env():
     alerts = AlertManager(db=db, hub=hub, twin=twin, kb=KB, graph=build_graph(CFG))
     alerts.open[("P-01", "MECHANICAL", None)] = db.state["alerts"][1]
     alerts.open[("CNC-01", "MECHANICAL", None)] = db.state["alerts"][2]
-    mgr = WorkOrderManager(db=db, hub=hub, twin=twin, alerts=alerts, kb=KB)
+    clock = FakeClock()
+    mgr = WorkOrderManager(db=db, hub=hub, twin=twin, alerts=alerts, kb=KB, clock=clock)
+    mgr.test_clock = clock
     return mgr, db, twin, alerts
+
+
+TECH = {"X-Role": "TECHNICIAN", "X-Technician-Id": "T-01"}
+MANAGER = {"X-Role": "MANAGER"}
 
 
 def _make_eval(asset_id, confirmed=False, hi=0.98):
@@ -203,12 +230,15 @@ async def test_work_order_lifecycle_and_120s_verification_pass(wo_env):
     assert wo["status"] == "IN_VERIFICATION"
     assert "P-01" not in twin.in_maintenance
     assert "P-01" in mgr.verifying
+    assert twin.restarted == ["P-01"]          # la verificación usa solo datos nuevos
 
-    # 4. Simular 24 evaluaciones normales de 5s (24 * 5 = 120s)
+    # 4. 24 evaluaciones normales cada 5 s: se cierra al cumplir 120 s (y ≥ 10 válidas)
     for _ in range(23):
+        mgr.test_clock.advance(5)
         await mgr.on_evaluation(_make_eval("P-01", confirmed=False))
         assert "P-01" in mgr.verifying
 
+    mgr.test_clock.advance(5)
     await mgr.on_evaluation(_make_eval("P-01", confirmed=False))
     assert "P-01" not in mgr.verifying
     assert db.state["wos"][wo["id"]]["status"] == "CLOSED"
@@ -234,7 +264,7 @@ async def test_work_order_verification_fail_reopens_alert_as_recurrent(wo_env):
     assert "P-01" not in mgr.verifying
     assert db.state["wos"][wo["id"]]["status"] == "REOPENED"
     assert db.state["wos"][wo["id"]]["reopen_count"] == 1
-    assert db.state["alerts"][1]["status"] == "ACTIVE"
+    assert db.state["alerts"][1]["status"] == "IN_PROGRESS"     # la alerta sigue en curso (§8.7)
     assert db.state["alerts"][1]["recurrent"] is True
 
 
@@ -248,9 +278,13 @@ def test_rest_work_orders_endpoints(wo_env):
     client = TestClient(test_app)
 
     # POST /work-orders
-    res = client.post("/api/v1/work-orders", json={"alert_id": 1, "technician_id": "T-01"})
+    assert client.post("/api/v1/work-orders", json={"alert_id": 1, "technician_id": "T-01"}).status_code == 403
+    res = client.post("/api/v1/work-orders", json={"alert_id": 1, "technician_id": "T-01"}, headers=MANAGER)
     assert res.status_code == 201
     wo_id = res.json()["id"]
+    # una segunda OT para la misma alerta -> 409
+    dup = client.post("/api/v1/alerts/1/work-orders", json={"technician_id": "T-02"}, headers=MANAGER)
+    assert dup.status_code == 409
 
     # GET /work-orders?status=ASSIGNED
     res_list = client.get("/api/v1/work-orders?status=ASSIGNED")
@@ -258,11 +292,47 @@ def test_rest_work_orders_endpoints(wo_env):
     assert len(res_list.json()) == 1
 
     # POST /work-orders/{id}/start
-    res_start = client.post(f"/api/v1/work-orders/{wo_id}/start")
+    assert client.post(f"/api/v1/work-orders/{wo_id}/start", headers=MANAGER).status_code == 403
+    res_start = client.post(f"/api/v1/work-orders/{wo_id}/start", headers=TECH)
     assert res_start.status_code == 200
     assert res_start.json()["status"] == "IN_PROGRESS"
 
     # POST /work-orders/{id}/complete
-    res_comp = client.post(f"/api/v1/work-orders/{wo_id}/complete", json={"actions": "Reparado"})
+    assert client.post(f"/api/v1/work-orders/{wo_id}/start", headers=TECH).status_code == 409   # ya en curso
+    res_save = client.post(f"/api/v1/work-orders/{wo_id}/save", json={"actions": "borrador"}, headers=TECH)
+    assert res_save.status_code == 200 and res_save.json()["actions"] == "borrador"
+    res_comp = client.post(f"/api/v1/work-orders/{wo_id}/complete", json={"actions": "Reparado"}, headers=TECH)
     assert res_comp.status_code == 200
     assert res_comp.json()["status"] == "IN_VERIFICATION"
+
+@pytest.mark.asyncio
+async def test_verification_needs_window_and_min_valid_evaluations(wo_env):
+    """No se cierra antes de 120 s aunque haya muchas evaluaciones, ni con < 10 válidas (SUSPENDED no cuenta)."""
+    mgr, db, _, _ = wo_env
+    wo = await mgr.create(alert_id=1, technician_id="T-01")
+    await mgr.start(wo["id"])
+    await mgr.complete(wo["id"], actions="Rodete sustituido")
+    for _ in range(3):                                       # ventana llenándose: SUSPENDED
+        mgr.test_clock.advance(5)
+        await mgr.on_evaluation(SimpleNamespace(status="SUSPENDED", asset_id="P-01", confirmed=False, hi=1.0))
+    for _ in range(9):
+        mgr.test_clock.advance(1)
+        await mgr.on_evaluation(_make_eval("P-01"))
+    assert db.state["wos"][wo["id"]]["status"] == "IN_VERIFICATION"     # 24 s: aún no
+    mgr.test_clock.advance(120)
+    await mgr.on_evaluation(_make_eval("P-01"))                           # 10.ª válida y > 120 s
+    assert db.state["wos"][wo["id"]]["status"] == "CLOSED"
+    assert db.state["wos"][wo["id"]]["verification"]["evaluations"] == 10
+
+
+@pytest.mark.asyncio
+async def test_invalid_transitions_raise(wo_env):
+    from app.workorders import TransitionError
+    mgr, _, _, _ = wo_env
+    wo = await mgr.create(alert_id=1, technician_id="T-01")
+    with pytest.raises(TransitionError):
+        await mgr.complete(wo["id"], actions="x")                         # ASSIGNED -> IN_VERIFICATION
+    with pytest.raises(TransitionError):
+        await mgr.create(alert_id=1, technician_id="T-02")                # ya tiene OT abierta
+    with pytest.raises(LookupError):
+        await mgr.create(alert_id=1, technician_id="T-99")
