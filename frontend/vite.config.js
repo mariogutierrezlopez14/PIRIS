@@ -11,3 +11,5 @@ export default defineConfig({
     },
   },
 });
+
+//Cambiar 127.0.0.1 por localhost y viceversa
