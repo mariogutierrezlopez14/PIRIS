@@ -8,7 +8,7 @@ predice, diagnostica y prioriza las anomalías. La guía completa está en `PIRI
 Simulador ──MQTT──▶ Mosquitto ──▶ Backend FastAPI ──▶ PostgreSQL + TimescaleDB
                                        │ REST /api/v1 + WebSocket /ws
                                        ▼
-                                 Frontend React (Vite, :5173)
+                                 Frontend React (nginx :8080 · Vite :5173 en desarrollo)
 ```
 
 ## Puesta en marcha (Docker)
@@ -20,14 +20,15 @@ docker compose build
 docker compose --profile train run --rm trainer
 #   -> PUMP: 715 ventanas, umbral≈0.58 · CNC: 2145 ventanas, umbral≈0.60 · «Modelos OK»
 
-# 2) Arrancar (mosquitto, db, simulator, backend)
+# 2) Arrancar los 5 servicios (mosquitto, db, simulator, backend, frontend)
 docker compose up -d
-curl localhost:8000/api/v1/assets/state          # valores en vivo a los ~15 s
-python tools/smoke_check.py                      # comprobación de integración (todo OK)
-
-# 3) Frontend
-cd frontend && npm install && npm run dev        # http://localhost:5173
+# -> abrir http://localhost:8080 en el navegador (valores en vivo a los ~15 s)
+docker compose run --rm -v "${PWD}/tools:/app/tools" backend python tools/smoke_check.py http://backend:8000
 ```
+
+El contenedor `frontend` compila la interfaz y la sirve con nginx, que reenvía `/api` y `/ws` al backend:
+no hace falta Node para usar la demo. Para **desarrollar** la interfaz con recarga en caliente:
+`cd frontend && npm install && npm run dev` → http://localhost:5173.
 
 ## Entrenamiento (M3)
 
@@ -103,6 +104,24 @@ docker compose exec mosquitto mosquitto_sub -t 'plant/#' -v | head
 docker compose exec db psql -U piris -c "SELECT sensor_id, count(*) FROM telemetry GROUP BY 1;"
 ```
 
+## Gemelo digital 3D (FR 1.1)
+
+La pestaña **Planta** abre por defecto el gemelo 3D (Three.js con `@react-three/fiber`). Se puede cambiar al plano 2D,
+que también se usa automáticamente si el navegador no admite WebGL (CU-1.1 A2).
+
+- **Escena:** sale de `plant_config.yaml`: la posición `layout: {x, y, z}` de cada activo y el bloque `scene`
+  (escala en metros, cámara inicial, zonas del suelo y capas). La entrega `GET /plant/layout`.
+- **Animación con datos en vivo:**
+  - el rodete de la bomba gira según el caudal;
+  - el refrigerante circula por las tuberías a una velocidad proporcional al caudal de P-01;
+  - las máquinas vibran según su vibración medida;
+  - el husillo de cada CNC gira según su corriente y se pone rojo con la temperatura.
+- **Estado (FR 1.2):** anillo en el suelo y torre de luces con los 5 colores; parpadea en CRITICAL. Los sensores no
+  fiables se ven como puntos morados.
+- **Interacción:** arrastrar para rotar, rueda para zoom, botón derecho para desplazar, capas (producción, auxiliar,
+  tuberías, sensores, etiquetas) y clic en un activo para abrir su panel.
+- **Sin red:** modelos hechos con geometrías básicas, sin descargas de modelos ni de fuentes.
+
 ## Rutas implementadas (§6.2)
 
 | Ruta | Rol | Respuesta |
@@ -143,10 +162,18 @@ backend/app/
 ## Checklist de integración diaria
 
 1. `git pull` de `main` → `docker compose up -d --build`.
-2. `python tools/smoke_check.py` → «Todo correcto».
-3. Abrir el dashboard: plano en verde y valores moviéndose.
+2. Smoke check (comando de arriba) → «Todo correcto».
+3. Abrir http://localhost:8080: plano en verde y valores moviéndose.
 4. Inyectar `PUMP_IMPELLER_WEAR` (rampa 120 s): P-01 en amarillo en < 60 s; en Simulación aparece la ejecución.
 5. Reset.
 
-Para el día de la demo (sin red): `docker compose pull && docker compose build` antes, y comprobar
-`docker compose up` con la wifi desactivada.
+### Máquina de la demo sin red (A7)
+
+Con internet, la víspera: `git pull`, `docker compose pull` (imágenes de mosquitto y TimescaleDB),
+`docker compose build` (simulator, backend, frontend) y el entrenamiento si `models/` está vacío.
+Después, **con la wifi desactivada**:
+
+1. Abrir Docker Desktop y esperar a «Engine running».
+2. `docker compose down -v` y `docker compose up -d` (**sin** `--build`: todo está ya en el portátil).
+3. Abrir http://localhost:8080: en menos de 5 min tiene que verse el plano en verde y «Conectado».
+4. Inyectar `PUMP_IMPELLER_WEAR` y comprobar la alerta. Reset.

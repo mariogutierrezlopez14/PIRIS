@@ -47,6 +47,12 @@ services:
       - ./models:/app/models
       - ./data:/app/data
 
+  # Interfaz (A7): compilada y servida por nginx en http://localhost:8080 (reenvía /api y /ws al backend)
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8080:80"]
+
   # Entrenamiento (M3): genera los datos normales y entrena con la imagen del backend.
   # No arranca con `up`. Se lanza con: docker compose --profile train run --rm trainer
   trainer:

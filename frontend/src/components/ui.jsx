@@ -66,7 +66,8 @@ export function forecastText(ev, sensors) {
   const s = sensors?.find((x) => x.variable === ev.eta_variable);
   const symptom = ev.deviations?.[ev.eta_variable]?.symptom;
   const limit = s && (symptom === "LOW" ? s.alarm_low : s.alarm_high ?? s.alarm_low);
-  return `${ev.eta_variable} alcanzará ${limit ?? "el límite"}${s ? " " + s.unit : ""} en ~${mmss(ev.eta_s)}`;
+  const target = `${limit ?? "el límite"}${s ? " " + s.unit : ""}`;
+  return ev.eta_s < 1 ? `${ev.eta_variable} ha alcanzado ${target}` : `${ev.eta_variable} alcanzará ${target} en ~${mmss(ev.eta_s)}`;
 }
 
 export function Message({ msg }) {

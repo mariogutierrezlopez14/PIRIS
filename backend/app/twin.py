@@ -92,7 +92,8 @@ class PlantTwin:
         return {"assets": [{k: a[k] for k in ("id", "name", "type", "area", "category", "criticality", "layout")}
                            | {"sensors": [{"id": f'{a["id"]}-{s["variable"]}', **s} for s in a["sensors"]]}
                            for a in self.cfg["assets"]],
-                "dependencies": self.cfg["dependencies"]}
+                "dependencies": self.cfg["dependencies"],
+                "scene": self.cfg.get("scene", {})}             # gemelo 3D: escala, cámara, zonas y capas
 
     def asset_config(self, aid: str) -> dict:
         a = self.assets[aid]
