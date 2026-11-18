@@ -69,8 +69,9 @@ class PlantTwin:
                 any(len(self.buffers[s]) < self.tm["window_s"] // 2 for s in sids)
             window = {v: np.array(self.buffers[f"{aid}-{v}"]) for v in self.variables[aid]}
             ev = self.detectors[aid].evaluate(t, window, suspended)
-            if ev.status == "SUSPENDED":
-                ev.state = self.state[aid] if self.state[aid] != "OFFLINE" else "HEALTHY"
+            if ev.status == "SUSPENDED":           # sin evaluación: se mantiene el último estado de la máquina
+                prev = self.state[aid]
+                ev.state = prev if prev not in ("OFFLINE", "MAINTENANCE") else "HEALTHY"
         if aid in self.in_maintenance:
             ev.state = "MAINTENANCE"
         if ev.state != self.state[aid] or aid not in self.last_eval:   # 1.ª evaluación: estado inicial
