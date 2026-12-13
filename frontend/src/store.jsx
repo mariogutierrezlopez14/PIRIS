@@ -111,7 +111,7 @@ export function StoreProvider({ children }) {
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         dispatch(msg); // los eventos del backend usan el mismo "type" que el reducer
-        // Avisos (§9.2): solo alertas primarias CRITICAL/WARNING recién creadas, OT asignada al técnico
+        // Avisos: solo alertas primarias CRITICAL/WARNING recién creadas, OT asignada al técnico
         // seleccionado y resultado de la verificación.
         if (msg.type === "alert" && msg.action === "created" && !msg.alert.parent_alert_id && msg.alert.priority !== "INFO") {
           const name = msg.alert.diagnosis?.identified ? msg.alert.diagnosis.name : "anomalía no identificada";

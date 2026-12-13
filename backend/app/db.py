@@ -1,4 +1,4 @@
-"""Persistencia (§8.9): pool asyncpg, escritor por lotes de telemetría, historial y registro de estados.
+"""Persistencia: pool asyncpg, escritor por lotes de telemetría, historial y registro de estados.
 
 - `add_telemetry` se llama por mensaje MQTT (síncrono, solo acumula en memoria).
 - `flush_telemetry` se llama cada segundo desde `periodic_loop` y vuelca el lote con COPY (rápido).
@@ -121,7 +121,7 @@ class Database:
                                    asset_id, limit)
         return [dict(r) for r in rows]
 
-    # ---------- simulation_runs (§8.10) ----------
+    # ---------- simulation_runs ----------
     async def insert_run(self, scenario: str, asset_id: str, sensor_id: str | None, ramp_s: float,
                          injected_at: datetime) -> dict:
         async with self.pool.acquire() as con:

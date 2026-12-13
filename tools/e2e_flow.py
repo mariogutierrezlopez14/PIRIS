@@ -1,4 +1,4 @@
-"""Recorrido de extremo a extremo del guion §13 contra el backend en vivo (http://localhost:8000).
+"""Recorrido de extremo a extremo del guion de la demo contra el backend en vivo (http://localhost:8000).
 
 Registra por WebSocket los eventos alert / work_order / sim_run y comprueba el criterio 6.
 Uso (con la demo arrancada y sin fallos activos): python tools/e2e_flow.py
@@ -98,9 +98,9 @@ async def main():
     print(f"{t()} >>> complete SIN reparar -> "
           f"{call('POST', f'/work-orders/{wo['id']}/complete', {'actions': 'Revisión'}, role='TECHNICIAN', tech='T-01')[0]}")
     await wait_for(lambda: wo_status(wo["id"]) == "REOPENED", 90, "REOPENED")
-    print(f"{t()} === reabierta {time.monotonic() - t_c1:.0f} s después de completar (guía: ~25 s)")
+    print(f"{t()} === reabierta {time.monotonic() - t_c1:.0f} s después de completar (esperado: ~25 s)")
     a = call("GET", f"/alerts/{alert['id']}")[1]
-    print(f"{t()} alerta tras reapertura: status={a['status']} recurrent={a['recurrent']} (guía: IN_PROGRESS, true)")
+    print(f"{t()} alerta tras reapertura: status={a['status']} recurrent={a['recurrent']} (esperado: IN_PROGRESS, true)")
 
     print(f"{t()} >>> repair P-01 -> {call('POST', '/simulation/repair/P-01')[0]}")
     print(f"{t()} >>> start -> {call('POST', f'/work-orders/{wo['id']}/start', role='TECHNICIAN', tech='T-01')[0]}")
@@ -109,7 +109,7 @@ async def main():
     print(f"{t()} >>> complete TRAS reparar -> "
           f"{call('POST', f'/work-orders/{wo['id']}/complete', {'actions': 'Sustitución del rodete'}, role='TECHNICIAN', tech='T-01')[0]}")
     res = await wait_for(lambda: (s := wo_status(wo["id"])) in ("CLOSED", "REOPENED") and s, 200, "CLOSED")
-    print(f"{t()} === resultado {res} {time.monotonic() - t_c2:.0f} s después de completar (guía: CLOSED a 120 s)")
+    print(f"{t()} === resultado {res} {time.monotonic() - t_c2:.0f} s después de completar (esperado: CLOSED a 120 s)")
     a = call("GET", f"/alerts/{alert['id']}")[1]
     print(f"{t()} alerta final: status={a['status']}; hijas={[ (c['id'], c['status']) for c in a['children']]}")
     print(f"{t()} runs: {call('GET', '/simulation/runs')[1][:1]}")

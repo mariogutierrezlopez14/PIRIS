@@ -1,4 +1,4 @@
-"""Tests unitarios del Gestor de Alertas (K3 / K4)."""
+"""Tests unitarios del Gestor de Alertas."""
 import os
 from types import SimpleNamespace
 import pytest
@@ -111,7 +111,7 @@ async def test_state_based_alarming_in_maintenance(manager):
 
 @pytest.mark.asyncio
 async def test_comm_loss_grouping_by_asset(manager):
-    """K4: 4 sensores con COMM_LOSS en CNC-03 generan 1 sola alerta y no se cierra hasta volver los 4."""
+    """4 sensores con COMM_LOSS en CNC-03 generan 1 sola alerta y no se cierra hasta volver los 4."""
     sensors = ["CNC-03-coolant_temp", "CNC-03-spindle_temp", "CNC-03-spindle_vib", "CNC-03-spindle_current"]
     for s in sensors:
         await manager.on_quality_event({"asset_id": "CNC-03", "sensor_id": s, "kind": "FAULT", "code": "COMM_LOSS"})
@@ -128,7 +128,7 @@ async def test_comm_loss_grouping_by_asset(manager):
     await manager.on_quality_event({"asset_id": "CNC-03", "sensor_id": sensors[3], "kind": "RESTORED", "code": "COMM_LOSS"})
     assert ("CNC-03", "COMMUNICATION", None) not in manager.open
 
-# ---------------- Rutas REST de Alertas (K5) ----------------
+# ---------------- Rutas REST de Alertas ----------------
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from app.api import alerts as alerts_api

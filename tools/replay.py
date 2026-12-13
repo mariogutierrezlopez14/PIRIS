@@ -3,8 +3,11 @@
 Uso (desde la raíz del repo):  python tools/replay.py all
                                python tools/replay.py PUMP_IMPELLER_WEAR CNC_TOOL_WEAR
                                python tools/replay.py all -q      (solo el resumen de criterios)
+                               python tools/replay.py all -q --model iforest
+  --model t2q      PCA T²+Q calibrado en cada activo (por defecto)
+  --model iforest  Isolation Forest por tipo de activo (detector anterior, para comparar)
 Entrena con 60 min normales, comprueba falsos positivos en otros 60 min, ejecuta los escenarios y al final
-comprueba los criterios 1-5 del §10. Si alguno falla sale con código 1 (lo usa tools/ci.py).
+comprueba los criterios de aceptación. Si alguno falla sale con código 1 (lo usa tools/ci.py).
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "backend"), os.path.join(ROOT, "simulator")]
 
-from app.detection import AssetDetector, train_model, window_features   # noqa: E402
+from app.detection import AssetDetector, train_model, train_t2q, window_features   # noqa: E402
 from app.diagnosis import Diagnoser                                      # noqa: E402
 from app.quality import SensorQuality                                    # noqa: E402
 from app.scoring import build_graph, priority, upstream                  # noqa: E402
@@ -53,7 +56,8 @@ def collect_windows(model: PlantModel, seconds: int):
     X = {"PUMP": [], "CNC": []}
     for k in range(seconds):
         for sid, v in model.step().items():
-            buf[sid].append(v)
+            if v is not None:                     # perfil realista: mensajes perdidos
+                buf[sid].append(v)
         if k >= TM["window_s"] and k % TM["eval_period_s"] == 0:
             for aid, a in ASSETS.items():
                 w = {var: np.array(buf[f"{aid}-{var}"]) for var in VARS[aid]}
@@ -61,7 +65,21 @@ def collect_windows(model: PlantModel, seconds: int):
     return {t: np.array(x) for t, x in X.items()}
 
 
-def train_models():
+def collect_series(model: PlantModel, seconds: int):
+    """Datos normales a 1 Hz por activo (filas = segundos); un mensaje perdido repite el último valor."""
+    last = {sid: s["nominal"] for sid, (_, s) in model.sensors.items()}
+    rows = []
+    for _ in range(seconds):
+        last.update({sid: v for sid, v in model.step().items() if v is not None})
+        rows.append(dict(last))
+    return {aid: np.array([[r[f"{aid}-{v}"] for v in VARS[aid]] for r in rows]) for aid in ASSETS}
+
+
+def train_models(kind="t2q"):
+    """t2q: un modelo por activo (claves P-01, CNC-01...). iforest: uno por tipo (claves PUMP, CNC)."""
+    if kind == "t2q":
+        data = collect_series(PlantModel(CFG, seed=1), 3600)
+        return {aid: train_t2q(X, VARS[aid], TM["window_s"]) for aid, X in data.items()}
     data = collect_windows(PlantModel(CFG, seed=1), 3600)
     return {t: train_model(X, TYPES[t]) for t, X in data.items()}
 
@@ -73,7 +91,8 @@ class Pipeline:
         for sid, (aid, s) in self.sim.sensors.items():
             self.quality[sid] = SensorQuality(sid, s)
         self.buf = {sid: deque(maxlen=TM["window_s"]) for sid in self.sim.sensors}
-        self.det = {aid: AssetDetector(aid, {s["variable"]: s for s in a["sensors"]}, models[a["type"]], TM)
+        self.det = {aid: AssetDetector(aid, {s["variable"]: s for s in a["sensors"]},
+                                       models.get(aid) or models[a["type"]], TM)
                     for aid, a in ASSETS.items()}
         self.diag = {t: Diagnoser(t, v, KB) for t, v in TYPES.items()}
         self.state = {aid: "HEALTHY" for aid in ASSETS}
@@ -99,6 +118,7 @@ class Pipeline:
                 self.emit(t, f"[CALIDAD] {sid}: {kind} {code}")
                 if kind == "FAULT":
                     self.first_fault.setdefault(sid, t)
+                    self.buf[sid].clear()      # igual que twin.py: lo previo al fallo tampoco es fiable
             if self.quality[sid].status == "OK":
                 self.buf[sid].append(v)
         for sid, q in self.quality.items():
@@ -179,7 +199,7 @@ def run_scenario(models, name, scenario, asset, sensor=None, ramp=240, pre=60, d
 
 
 def check_criteria(fp, runs):
-    """Criterios de aceptación del §10. fp = pipeline de 60 min normales; runs = [(escenario, activo, sensor, p)]."""
+    """Criterios de aceptación. fp = pipeline de 60 min normales; runs = [(escenario, activo, sensor, p)]."""
     res = []   # (criterio, escenario, ok, detalle)
     if fp is not None:
         n = len(fp.first_alert)
@@ -209,12 +229,16 @@ def check_criteria(fp, runs):
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "-q"]
-    quiet = "-q" in sys.argv
-    which = args or ["all"]
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("scenarios", nargs="*", default=["all"])
+    ap.add_argument("-q", action="store_true", dest="quiet")
+    ap.add_argument("--model", choices=["t2q", "iforest"], default="t2q")
+    opts = ap.parse_args()
+    quiet, which = opts.quiet, opts.scenarios
 
-    models = train_models()
-    print({t: round(m.threshold, 4) for t, m in models.items()})
+    models = train_models(opts.model)
+    print(f"Modelo {opts.model}:", {t: round(m.threshold, 4) for t, m in models.items()})
 
     # Falsos positivos: 60 min de operación normal con otra semilla
     fp = Pipeline(models, seed=99)
@@ -229,7 +253,7 @@ if __name__ == "__main__":
                              dur=300 if ramp == 0 else 420, repair_at=200 if ramp == 0 else None, quiet=quiet)
             runs.append((sc, asset, sensor, p))
 
-    print("\n===== Criterios de aceptación (§10) =====")
+    print("\n===== Criterios de aceptación =====")
     results = check_criteria(fp, runs)
     for crit, sc, ok, detail in results:
         print(f"  {'OK  ' if ok else 'FALLO'} {crit} {sc:<22} {detail}")

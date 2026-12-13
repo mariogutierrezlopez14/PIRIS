@@ -1,4 +1,4 @@
-"""Comprobación rápida de integración (regla 4 del §1 y checklist de A7).
+"""Comprobación rápida de integración.
 
 Uso (con la demo arrancada):  python tools/smoke_check.py [http://localhost:8000]
 Sale con código 1 si algo falla. No modifica nada: solo hace GET.

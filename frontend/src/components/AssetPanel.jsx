@@ -1,4 +1,4 @@
-// Panel del activo (§9.1): estado, HI, previsión, tabla de variables, gráficas, alertas abiertas e historial de OT.
+// Panel del activo: estado, HI, previsión, tabla de variables, gráficas, alertas abiertas e historial de OT.
 import { useEffect, useState } from "react";
 import { useStore } from "../store.jsx";
 import TrendChart from "./TrendChart.jsx";

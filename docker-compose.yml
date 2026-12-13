@@ -47,14 +47,21 @@ services:
       - ./models:/app/models
       - ./data:/app/data
 
-  # Entrenamiento (M3): genera los datos normales y entrena con la imagen del backend.
+  # Interfaz: compilada y servida por nginx en http://localhost:8080 (reenvía /api y /ws al backend)
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8080:80"]
+
+  # Entrenamiento: genera los datos normales y entrena con la imagen del backend.
   # No arranca con `up`. Se lanza con: docker compose --profile train run --rm trainer
+  # Por defecto, un PCA T²+Q por activo; PIRIS_MODEL=iforest entrena un Isolation Forest por tipo (para comparar)
   trainer:
     build: ./backend
     profiles: ["train"]
     command: >
       sh -c "python -m sim.generate --config /app/config/plant_config.yaml --seconds 3600 --seed 1 --out /app/data/normal.csv &&
-             python -m app.training.train --config /app/config/plant_config.yaml --data /app/data/normal.csv --out /app/models"
+             python -m app.training.train --config /app/config/plant_config.yaml --data /app/data/normal.csv --out /app/models --model ${PIRIS_MODEL:-t2q}"
     volumes:
       - ./simulator/sim:/app/sim:ro
       - ./config:/app/config:ro

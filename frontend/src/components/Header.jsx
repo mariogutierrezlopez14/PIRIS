@@ -1,4 +1,4 @@
-// Cabecera (§9.1): rol + técnico, conexión, banda «DATOS SIMULADOS» con los fallos activos, pestañas y avisos.
+// Cabecera: rol + técnico, conexión, banda «DATOS SIMULADOS» con los fallos activos, pestañas y avisos.
 import { useStore } from "../store.jsx";
 import { isMechanicalScenario } from "./ui.jsx";
 
