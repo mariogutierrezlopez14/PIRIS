@@ -1,4 +1,4 @@
-"""Tests del simulador (M1): escenarios del §8.1, acoplamiento bomba -> CNC y contrato MQTT del §6.1.
+"""Tests del simulador: escenarios de fallo, acoplamiento bomba -> CNC y contrato MQTT.
 Ejecutar desde simulator/:  python -m pytest -q"""
 import os
 import statistics
@@ -34,12 +34,15 @@ def test_publishes_17_sensors_per_step():
 
 
 def test_normal_operation_stays_near_nominal_and_inside_limits():
-    rows = run(PlantModel(CFG, seed=1), 600)
+    m = PlantModel(CFG, seed=1)
+    rows = run(m, 600)
     for sid, cfg in SENSOR_CFG.items():
         mean = mean_of(rows, sid)
         tol = max(4 * cfg["noise_sd"], 0.7 if "current" in sid else 0)   # la corriente del husillo tiene ciclo ±0.6 A
-        assert abs(mean - cfg["nominal"]) <= tol, (sid, mean)
+        assert abs(mean - cfg["nominal"] * m.unit[sid]) <= tol, (sid, mean)       # nominal real de esta unidad
         for r in rows:
+            if r[sid] is None:                                   # mensaje perdido
+                continue
             assert cfg["phys_min"] <= r[sid] <= cfg["phys_max"]
             if cfg["alarm_high"] is not None:
                 assert r[sid] < cfg["alarm_high"], (sid, r[sid])
@@ -54,10 +57,10 @@ def test_same_seed_is_deterministic():
 
 def test_spindle_current_has_machining_cycle():
     m = PlantModel(CFG, seed=1)
-    rows = run(m, 90)
-    # máximo cerca de t=22 s (sin(2π·t/90)=1) y mínimo cerca de t=67 s
-    hi = statistics.fmean(r["CNC-01-spindle_current"] for r in rows[18:27])
-    lo = statistics.fmean(r["CNC-01-spindle_current"] for r in rows[63:72])
+    rows = run(m, 900)                               # 10 ciclos de 90 s
+    # máximo cerca de t=22 s (sin(2π·t/90)=1) y mínimo cerca de t=67 s de cada ciclo
+    hi = mean_of([r for t, r in enumerate(rows) if 18 <= t % 90 < 27], "CNC-01-spindle_current")
+    lo = mean_of([r for t, r in enumerate(rows) if 63 <= t % 90 < 72], "CNC-01-spindle_current")
     assert hi - lo == pytest.approx(1.2, abs=0.4)
 
 
@@ -87,13 +90,15 @@ def test_pump_flow_loss_heats_cnc_coolant_with_inertia():
     m = PlantModel(CFG, seed=2)
     m.inject("PUMP_IMPELLER_WEAR", "P-01", ramp_s=1)
     rows = run(m, 200)
-    # objetivo = 22 + 20·(1 − 0.5) = 32 °C; con τ = 20 s, a los 20 s va por ~63 %
-    early = statistics.fmean(r["CNC-01-coolant_temp"] for r in rows[15:25])
-    late = mean_of(rows[-30:], "CNC-01-coolant_temp")
-    assert 26 < early < 30
-    assert late == pytest.approx(32, abs=0.5)
+    # objetivo = nominal de la unidad + 20·(1 − 0.5) = +10 °C; con τ = 20 s, a los 20 s va por ~63 %
+    base = 22 * m.unit["CNC-01-coolant_temp"]
+    early = mean_of(rows[15:25], "CNC-01-coolant_temp") - base
+    late = mean_of(rows[-30:], "CNC-01-coolant_temp") - base
+    assert 4 < early < 8
+    assert late == pytest.approx(10, abs=0.5)
     # el husillo suma 0.9 × (T_ref − 22)
-    assert mean_of(rows[-30:], "CNC-01-spindle_temp") == pytest.approx(35 + 0.9 * 10, abs=0.6)
+    assert mean_of(rows[-30:], "CNC-01-spindle_temp") == pytest.approx(35 * m.unit["CNC-01-spindle_temp"] + 0.9 * 10,
+                                                                         abs=0.6)
 
 
 def test_bearing_wear_does_not_cascade():
@@ -122,7 +127,7 @@ def test_sensor_stuck_freezes_only_that_sensor():
     m = PlantModel(CFG, seed=1)
     m.inject("SENSOR_STUCK", "P-01", "P-01-pressure", 0)
     rows = run(m, 20)
-    assert len({r["P-01-pressure"] for r in rows}) == 1
+    assert len({r["P-01-pressure"] for r in rows} - {None}) == 1
     assert len({r["P-01-flow"] for r in rows}) > 1
 
 
@@ -136,7 +141,8 @@ def test_sensor_erratic_produces_jumps_above_max_step():
     m = PlantModel(CFG, seed=1)
     m.inject("SENSOR_ERRATIC", "P-01", "P-01-flow", 0)
     rows = run(m, 100)
-    jumps = sum(1 for a, b in zip(rows, rows[1:]) if abs(b["P-01-flow"] - a["P-01-flow"]) > 15)
+    flows = [r["P-01-flow"] for r in rows if r["P-01-flow"] is not None]
+    jumps = sum(1 for a, b in zip(flows, flows[1:]) if abs(b - a) > 15)
     assert jumps >= 20                               # p = 0.3 por muestra, cada pico da hasta 2 saltos
 
 
@@ -176,7 +182,7 @@ def test_stuck_sensor_unfreezes_after_repair():
     assert len({r["P-01-pressure"] for r in run(m, 10)}) > 1
 
 
-# ---------------- contrato MQTT (§6.1) y comandos ----------------
+# ---------------- contrato MQTT y comandos ----------------
 def test_topics_and_payloads_follow_contract():
     m = PlantModel(CFG, seed=1)
     msgs = telemetry_messages(m, m.step(), AREAS, "2026-11-20T10:00:00.000+00:00")
@@ -233,3 +239,28 @@ def test_all_nine_scenarios_are_accepted_by_apply_command():
     m.step()
     apply_command(m, {"action": "reset"})
     assert m.faults == []
+
+
+# ---------------- realismo: diferencias entre unidades e imperfecciones de medida ----------------
+def test_unit_offsets_belong_to_the_plant_not_to_the_run():
+    a, b = PlantModel(CFG, seed=1), PlantModel(CFG, seed=2)
+    assert a.unit == b.unit                                       # misma planta con otra semilla de ruido
+    off = CFG["realism"]["unit_offset"]
+    assert all(1 - off <= u <= 1 + off for u in a.unit.values())
+    assert a.unit["CNC-01-spindle_temp"] != a.unit["CNC-02-spindle_temp"]    # cada unidad es distinta
+    rows = run(a, 600)
+    assert mean_of(rows, "CNC-01-spindle_temp") == pytest.approx(35 * a.unit["CNC-01-spindle_temp"], abs=0.1)
+
+
+def test_measurements_are_quantized_and_some_are_lost():
+    m = PlantModel(CFG, seed=3)
+    rows = run(m, 2000)
+    res = CFG["realism"]["resolution"]["flow"]
+    flows = [r["P-01-flow"] for r in rows if r["P-01-flow"] is not None]
+    assert all(abs(v / res - round(v / res)) < 1e-6 for v in flows)
+    lost = sum(v is None for r in rows for v in r.values())
+    assert 0 < lost < 3 * CFG["realism"]["drop_prob"] * 2000 * len(rows[0])
+
+
+def test_simulation_is_deterministic_with_seed():
+    assert run(PlantModel(CFG, seed=4), 50) == run(PlantModel(CFG, seed=4), 50)

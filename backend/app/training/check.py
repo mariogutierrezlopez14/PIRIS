@@ -1,4 +1,4 @@
-"""Carga y comprobación de los modelos de detección (tarea M3).
+"""Carga y comprobación de los modelos de detección.
 
 Uso: python -m app.training.check --config config/plant_config.yaml --models models
 """
@@ -18,38 +18,43 @@ log = logging.getLogger("piris")
 TRAIN_CMD = "docker compose --profile train run --rm trainer"
 
 
-def load_models(models_dir, asset_types):
-    """Carga un modelo por tipo de activo. Si falta alguno, error con el comando para entrenar."""
+def load_models(models_dir, assets):
+    """Un modelo por activo: <id>.joblib (T²+Q calibrado en ese activo) o, si no existe, <tipo>.joblib
+    (Isolation Forest compartido por tipo). Si falta, error con el comando para entrenar."""
     meta_path = os.path.join(models_dir, "metadata.json")
     if os.path.exists(meta_path):
         meta = json.load(open(meta_path, encoding="utf-8"))
         if meta.get("sklearn_version") != sklearn.__version__:
             log.warning("Modelos entrenados con scikit-learn %s y cargados con %s: conviene reentrenar",
                         meta.get("sklearn_version"), sklearn.__version__)
-    models = {}
-    for t in asset_types:
-        path = os.path.join(models_dir, f"{t}.joblib")
+    models, cache = {}, {}
+    for a in assets:
+        path = os.path.join(models_dir, f"{a['id']}.joblib")
         if not os.path.exists(path):
-            raise FileNotFoundError(f"No existe {path}. Entrena los modelos con: {TRAIN_CMD}")
-        models[t] = joblib.load(path)
+            path = os.path.join(models_dir, f"{a['type']}.joblib")
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"No hay modelo para {a['id']} en {models_dir}. Entrena los modelos con: {TRAIN_CMD}")
+        if path not in cache:
+            cache[path] = joblib.load(path)
+        models[a["id"]] = cache[path]
     return models
 
 
 def check_models(cfg, models_dir):
-    """Comprueba que cada modelo carga y tiene las mismas variables que la configuración."""
-    types = {a["type"]: [s["variable"] for s in a["sensors"]] for a in cfg["assets"]}
+    """Comprueba que el modelo de cada activo carga y tiene las mismas variables que la configuración."""
     try:
-        models = load_models(models_dir, types)
+        models = load_models(models_dir, cfg["assets"])
     except FileNotFoundError as exc:
         print(exc)
         return False
     ok = True
-    for t, variables in types.items():
-        if models[t].variables != variables:
-            print(f"{t}: el modelo tiene {models[t].variables} y la configuración {variables}. Reentrena.")
+    for a in cfg["assets"]:
+        variables, m = [s["variable"] for s in a["sensors"]], models[a["id"]]
+        if m.variables != variables:
+            print(f"{a['id']}: el modelo tiene {m.variables} y la configuración {variables}. Reentrena.")
             ok = False
         else:
-            print(f"{t}: modelo OK ({len(variables)} variables, umbral {models[t].threshold:.4f})")
+            print(f"{a['id']}: modelo {type(m).__name__} OK ({len(variables)} variables, umbral {m.threshold:.4f})")
     return ok
 
 

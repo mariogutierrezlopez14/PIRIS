@@ -77,7 +77,7 @@ def test_validate_injection(args, ok):
             validate_injection(CATALOG, PLANT, *args)
 
 
-# ---------------- KPIs (§8.10) sin BD ----------------
+# ---------------- KPIs sin BD ----------------
 class FakeHub:
     def __init__(self):
         self.events = []

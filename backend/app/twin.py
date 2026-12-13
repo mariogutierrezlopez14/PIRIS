@@ -23,8 +23,8 @@ class PlantTwin:
         self.quality = {sid: SensorQuality(sid, s) for sid, s in self.sensor_cfg.items()}
         self.buffers = {sid: deque(maxlen=self.tm["window_s"]) for sid in self.sensor_cfg}
         self.latest: dict[str, dict] = {}                       # sensor_id -> {"value","ts"}
-        models = load_models(models_dir, {a["type"] for a in cfg["assets"]})   # error claro si no hay modelos
-        self.detectors = {aid: AssetDetector(aid, {s["variable"]: s for s in a["sensors"]}, models[a["type"]], self.tm)
+        models = load_models(models_dir, cfg["assets"])   # uno por activo (o por tipo); error claro si no hay
+        self.detectors = {aid: AssetDetector(aid, {s["variable"]: s for s in a["sensors"]}, models[aid], self.tm)
                           for aid, a in self.assets.items()}
         self.state = {aid: "HEALTHY" for aid in self.assets}   # HEALTHY|WARNING|CRITICAL|OFFLINE|MAINTENANCE
         self.in_maintenance: set[str] = set()                   # lo gestiona el servicio de órdenes de trabajo
@@ -45,6 +45,8 @@ class PlantTwin:
         q = self.quality[sid]
         events = [{"sensor_id": sid, "asset_id": msg["asset_id"], "kind": k, "code": c, "value": v}
                   for k, c in q.on_value(now, v)]
+        if any(e["kind"] == "FAULT" for e in events):
+            self.buffers[sid].clear()     # los valores previos a detectar el fallo tampoco son fiables
         if q.status == "OK":
             self.buffers[sid].append(v)
         return events

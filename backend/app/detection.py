@@ -5,7 +5,9 @@ from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
+from sklearn.decomposition import PCA
 from sklearn.ensemble import IsolationForest
+from sklearn.preprocessing import StandardScaler
 
 
 # ---------------- utilidades de ingeniería ----------------
@@ -38,11 +40,58 @@ class AssetTypeModel:
     def score(self, x: np.ndarray) -> float:
         return float(-self.model.score_samples(x.reshape(1, -1))[0])   # mayor = más anómalo
 
+    def score_window(self, window: dict[str, np.ndarray]) -> float:
+        return self.score(window_features(window, self.variables))
+
 
 def train_model(X: np.ndarray, variables: list[str], quantile: float = 0.995, seed: int = 42) -> AssetTypeModel:
     model = IsolationForest(n_estimators=200, random_state=seed).fit(X)
     scores = -model.score_samples(X)
     return AssetTypeModel(variables, model, float(np.quantile(scores, quantile)))
+
+
+@dataclass
+class T2QModel:
+    """PCA con T² de Hotelling y Q (SPE), calibrado con datos normales de UN activo. score > 1 = ventana anómala.
+
+    T² mide cuánto se aleja la muestra dentro del patrón normal; Q, cuánto rompe las relaciones entre variables.
+    """
+    variables: list[str]
+    scaler: StandardScaler
+    pca: PCA
+    q_lim: float = 1.0
+    t2_lim: float = 1.0
+    threshold: float = 1.0                # AssetDetector compara score > threshold, igual que con el Isolation Forest
+
+    def stats(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Q y T² de cada muestra (filas = segundos, columnas = variables)."""
+        Z = self.scaler.transform(X)
+        T = self.pca.transform(Z)
+        q = ((Z - self.pca.inverse_transform(T)) ** 2).sum(axis=1)
+        t2 = (T ** 2 / self.pca.explained_variance_).sum(axis=1)
+        return q, t2
+
+    def score_window(self, window: dict[str, np.ndarray]) -> float:
+        n = min(len(window[v]) for v in self.variables)            # alguna serie puede tener un valor menos
+        q, t2 = self.stats(np.column_stack([np.asarray(window[v][-n:], dtype=float) for v in self.variables]))
+        return float(max(q.mean() / self.q_lim, t2.mean() / self.t2_lim))
+
+
+def train_t2q(X: np.ndarray, variables: list[str], window_s: int = 30, quantile: float = 0.995,
+              margin: float = 2.0) -> T2QModel:
+    """X: muestras normales a 1 Hz de un activo. Límites = margen x percentil de la media de Q y T² en ventanas.
+
+    Componentes: las que explican el 90 % de la varianza, y como mucho n-1 para que Q siempre mida algo.
+    """
+    scaler = StandardScaler().fit(X)
+    Z = scaler.transform(X)
+    k = int(np.searchsorted(np.cumsum(PCA().fit(Z).explained_variance_ratio_), 0.9)) + 1
+    model = T2QModel(variables, scaler, PCA(n_components=min(k, X.shape[1] - 1)).fit(Z))
+    q, t2 = model.stats(X)
+    kernel = np.ones(window_s) / window_s                          # media móvil de todas las ventanas de window_s
+    model.q_lim = margin * float(np.quantile(np.convolve(q, kernel, "valid"), quantile))
+    model.t2_lim = margin * float(np.quantile(np.convolve(t2, kernel, "valid"), quantile))
+    return model
 
 
 # ---------------- evaluación periódica ----------------
@@ -65,7 +114,7 @@ class AssetEvaluation:
 class AssetDetector:
     asset_id: str
     sensor_cfg: dict                  # variable -> cfg
-    model: AssetTypeModel
+    model: AssetTypeModel | T2QModel
     timing: dict
     consec_anom: int = 0
     consec_norm: int = 0
@@ -96,7 +145,7 @@ class AssetDetector:
         max_dev = max(abs(x["d"]) for x in ev.deviations.values())
         ev.hi = round(max(0.0, 1.0 - min(1.0, max_dev)), 3)
         # 2) modelo estadístico + persistencia
-        ev.anomaly_score = self.model.score(window_features(window, self.model.variables))
+        ev.anomaly_score = self.model.score_window(window)
         ev.raw_anomalous = ev.anomaly_score > self.model.threshold and max_dev >= tm["min_deviation_gate"]
         if ev.raw_anomalous:
             self.consec_anom, self.consec_norm = self.consec_anom + 1, 0

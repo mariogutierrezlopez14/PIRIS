@@ -1,4 +1,4 @@
-"""Calidad de dato integrada en el gemelo (tarea M2, §8.2). Ejecutar desde backend/:  python -m pytest -q
+"""Calidad de dato integrada en el gemelo. Ejecutar desde backend/:  python -m pytest -q
 
 Complementa a test_core.py (reglas sueltas de SensorQuality) comprobando la integración en PlantTwin:
 reloj monotónico, exclusión de valores no fiables de la ventana, detección SUSPENDED / OFFLINE y recuperación.
@@ -100,15 +100,26 @@ def test_timeouts_use_monotonic_clock_not_message_ts(twin, clock):
 # ---------------- exclusión de la ventana y suspensión ----------------
 def test_unreliable_values_do_not_enter_the_window(twin, clock):
     feed_normal(twin, clock, 20)
-    n = len(twin.buffers["P-01-flow"])
     clock.t += 1
     twin.on_measurement(msg("P-01-flow", 999.0))               # fuera de rango
-    assert len(twin.buffers["P-01-flow"]) == n and 999.0 not in twin.buffers["P-01-flow"]
+    assert 999.0 not in twin.buffers["P-01-flow"]
+    assert len(twin.buffers["P-01-flow"]) == 0                  # al detectar el fallo se vacía la ventana
     assert twin.quality["P-01-flow"].status == "SUSPECT"
     # mientras está SUSPECT, ni siquiera los valores buenos entran
     clock.t += 1
     twin.on_measurement(msg("P-01-flow", 120.0))
-    assert len(twin.buffers["P-01-flow"]) == n
+    assert len(twin.buffers["P-01-flow"]) == 0
+
+
+def test_erratic_values_before_detection_leave_the_window(twin, clock):
+    """Los saltos que llegan antes de marcar ERRATIC no deben quedarse en la ventana tras la recuperación."""
+    feed_normal(twin, clock, 20)
+    events = []
+    for v in (160.0, 120.0, 160.0):                             # 3 saltos > max_step: el 3.º confirma ERRATIC
+        clock.t += 1
+        events += twin.on_measurement(msg("P-01-flow", v))
+    assert any(e["code"] == "SENSOR_ERRATIC" for e in events)
+    assert 160.0 not in twin.buffers["P-01-flow"]
 
 
 def test_asset_evaluation_is_suspended_while_a_sensor_is_not_ok(twin, clock):
@@ -139,6 +150,9 @@ def test_suspect_sensor_recovers_after_30s_and_window_resumes(twin, clock):
     events = feed_normal(twin, clock, 31)
     assert any(e["kind"] == "RESTORED" and e["code"] == "SENSOR_OUT_OF_RANGE" for e in events)
     assert twin.quality["P-01-flow"].status == "OK"
+    # la ventana se vació al detectar el fallo: se espera a tener media ventana de datos nuevos
+    assert twin.evaluate("P-01").status == "SUSPENDED"
+    feed_normal(twin, clock, TM["window_s"] // 2)
     assert twin.evaluate("P-01").status == "OK"
     assert all(0 <= v <= 300 for v in twin.buffers["P-01-flow"])
 

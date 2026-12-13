@@ -83,7 +83,7 @@ async def mqtt_loop(app: FastAPI):
                         await hub.broadcast({"type": "sim_status", **payload})
                         continue
                     if db is not None:
-                        db.add_telemetry(payload)          # se guarda todo, también lo no fiable (§8.9)
+                        db.add_telemetry(payload)          # se guarda todo, también lo no fiable
                     for ev in twin.on_measurement(payload):
                         await hub.broadcast({"type": "sensor_quality", **ev})
                         await app.state.alerts.on_quality_event(ev)
@@ -113,7 +113,7 @@ async def periodic_loop(app: FastAPI):
                 for ev in evaluations:
                     await app.state.alerts.on_evaluation(ev)
                     await app.state.workorders.on_evaluation(ev)
-                    await tracker.on_evaluation(ev)           # KPI alarm_limit_at (§8.10)
+                    await tracker.on_evaluation(ev)           # KPI alarm_limit_at
                 if db is not None:
                     await db.log_states(twin.pop_state_changes())
                 else:

@@ -4,6 +4,10 @@
 - Acoplamiento bomba -> CNC: menos caudal => sube la temperatura del refrigerante (con inercia térmica).
 - Los fallos mecánicos tienen una severidad s(t) que crece de 0 a 1 en `ramp_s` segundos.
 - Los fallos de sensor/comunicación alteran SOLO lo publicado, no el estado físico.
+- Realismo (parámetros en la sección `realism` de la configuración):
+    * diferencias entre unidades: el nominal real de cada sensor se desvía hasta ±unit_offset. Depende de
+      `unit_seed`, no de la semilla de la ejecución: es la misma planta en todas las ejecuciones.
+    * imperfecciones de medida: resolución del sensor (cuantización), picos aislados y mensajes perdidos.
 """
 from __future__ import annotations
 
@@ -64,6 +68,9 @@ class PlantModel:
                 self.sensors[f'{a["id"]}-{s["variable"]}'] = (a["id"], s)
         self.coolant_temp = {aid: 22.0 for aid, a in self.assets.items() if a["type"] == "CNC"}
         self.supplier = {d["target"]: d["source"] for d in self.config["dependencies"]}
+        self.real = self.config["realism"]
+        urng = random.Random(self.real["unit_seed"])            # nominal real / nominal de la configuración
+        self.unit = {sid: 1 + urng.uniform(-self.real["unit_offset"], self.real["unit_offset"]) for sid in self.sensors}
 
     # ---------- control ----------
     def inject(self, scenario: str, asset_id: str, sensor_id: str | None = None, ramp_s: float = 240.0):
@@ -88,7 +95,7 @@ class PlantModel:
         vals: dict[str, float] = {}
         # 1) nominales + fallos mecánicos
         for sid, (aid, s) in self.sensors.items():
-            v = float(s["nominal"])
+            v = float(s["nominal"]) * self.unit[sid]
             for f in self.faults:
                 if f.asset_id == aid and f.scenario in MECHANICAL_SCENARIOS:
                     kind, k = MECHANICAL_SCENARIOS[f.scenario]["effects"].get(s["variable"], (None, 0))
@@ -101,7 +108,7 @@ class PlantModel:
         # 2) acoplamiento bomba -> CNC con inercia térmica
         for cnc, temp in self.coolant_temp.items():
             pump = self.supplier[cnc]
-            q_ratio = vals[f"{pump}-flow"] / self.sensors[f"{pump}-flow"][1]["nominal"]
+            q_ratio = vals[f"{pump}-flow"] / (self.sensors[f"{pump}-flow"][1]["nominal"] * self.unit[f"{pump}-flow"])
             target = 22.0 + COOLANT_GAIN * max(0.0, 1.0 - q_ratio)
             temp += (target - temp) / THERMAL_TAU_S
             self.coolant_temp[cnc] = temp
@@ -130,9 +137,21 @@ class PlantModel:
                     v = s["phys_max"] * 1.5
                 elif f.scenario == "SENSOR_ERRATIC" and self.rng.random() < 0.3:
                     v += self.rng.choice([-1, 1]) * 4 * s["max_step"]
+            if v is not None:
+                v = self._measure(v, s)
             out[sid] = None if v is None else round(v, 3)
         self.t += 1.0
         return out
+
+    def _measure(self, v: float, s: dict) -> float | None:
+        """Imperfecciones de medida: mensaje perdido, pico aislado y resolución del sensor."""
+        r = self.real
+        if self.rng.random() < r["drop_prob"]:
+            return None
+        if self.rng.random() < r["spike_prob"]:
+            v += self.rng.choice([-1, 1]) * r["spike_size"] * s["max_step"]
+        res = r["resolution"][s["variable"]]
+        return round(v / res) * res
 
 
 def load_config(path: str) -> dict:

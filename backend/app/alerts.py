@@ -1,4 +1,4 @@
-"""Gestor de Alertas y Triaje Inteligente PIRIS (FR 3.1 / FR 3.2 / §8.7).
+"""Gestor de Alertas y Triaje Inteligente PIRIS (FR 3.1 / FR 3.2).
 
 Implementa deduplicación (ISA-18.2), supresión por estado, priorización RPN,
 gestión de cascada y alertas de instrumentación.
@@ -37,7 +37,7 @@ class AlertManager:
         }
 
     async def on_evaluation(self, ev: Any) -> None:
-        """Procesa la evaluación periódica de un activo mecánico (cada 5 s) — §8.7."""
+        """Procesa la evaluación periódica de un activo mecánico (cada 5 s)."""
         if ev.status != "OK":
             return
 
@@ -270,7 +270,7 @@ class AlertManager:
 
 
     async def on_quality_event(self, ev: Dict[str, Any]) -> None:
-        """Procesa eventos de calidad de datos (SENSOR / COMMUNICATION) — §8.7 (K4)."""
+        """Procesa eventos de calidad de datos (SENSOR / COMMUNICATION)."""
         cat = "COMMUNICATION" if ev.get("code") == "COMM_LOSS" else "SENSOR"
         sensor_id = None if cat == "COMMUNICATION" else ev.get("sensor_id")
         key = (ev["asset_id"], cat, sensor_id)

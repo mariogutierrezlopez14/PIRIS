@@ -1,4 +1,4 @@
-"""CI local (tarea M5): tests unitarios del backend y del simulador + replay.py all.
+"""CI local: tests unitarios del backend y del simulador + prueba de aceptación replay.py all.
 
 Uso (desde la raíz del repo):  python tools/ci.py
 Para ejecutarlo antes de cada push:  git config core.hooksPath tools/hooks

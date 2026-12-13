@@ -1,4 +1,4 @@
-"""Dependencias comunes de las rutas: roles (§6.2) y acceso a la BD.
+"""Dependencias comunes de las rutas: roles y acceso a la BD.
 
 Roles: el frontend envía `X-Role: OPERATOR|MANAGER|TECHNICIAN` (y `X-Technician-Id` si es técnico).
 No es seguridad real: sirve para que el flujo de roles sea coherente. 403 si no corresponde.

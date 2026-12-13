@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import yaml
 
-from app.detection import AssetDetector, AssetTypeModel, deviation, symptom
+from app.detection import AssetDetector, AssetTypeModel, deviation, symptom, train_t2q
 from app.diagnosis import Diagnoser
 from app.quality import SensorQuality
 from app.scoring import build_graph, downstream, priority
@@ -96,6 +96,43 @@ def test_eta_linear_trend():
     assert ev.state == "CRITICAL"
 
 
+# ---------------- modelo T²+Q (PCA) ----------------
+def _pump_noise(rng, n, flow=120.0):
+    """n segundos de la bomba con el ruido de la configuración (filas = segundos)."""
+    return np.column_stack([rng.normal(flow if v == "flow" else PUMP[v]["nominal"], PUMP[v]["noise_sd"], n)
+                            for v in PUMP])
+
+
+def _as_window(X):
+    return {v: X[:, k] for k, v in enumerate(PUMP)}
+
+
+def test_t2q_quiet_on_normal_noise_and_fires_on_mean_shift():
+    rng = np.random.default_rng(0)
+    m = train_t2q(_pump_noise(rng, 3600), list(PUMP))
+    assert m.pca.n_components_ < len(PUMP) and m.q_lim > 0       # siempre queda un residuo para Q
+    normal = [m.score_window(_as_window(_pump_noise(rng, 30))) for _ in range(200)]
+    assert max(normal) < m.threshold                          # 200 ventanas normales nuevas: ninguna anómala
+    shifted = m.score_window(_as_window(_pump_noise(rng, 30, flow=126.0)))   # caudal +4 σ
+    assert shifted > m.threshold
+
+
+def test_t2q_accepts_series_of_different_length():
+    """Si se pierde un mensaje, una serie de la ventana tiene un valor menos."""
+    rng = np.random.default_rng(1)
+    m = train_t2q(_pump_noise(rng, 600), list(PUMP))
+    w = _as_window(_pump_noise(rng, 30))
+    w["flow"] = w["flow"][1:]
+    assert 0 <= m.score_window(w) < m.threshold
+
+
+def test_detector_works_with_t2q_model():
+    rng = np.random.default_rng(2)
+    det = AssetDetector("P-01", PUMP, train_t2q(_pump_noise(rng, 3600), list(PUMP)), TM)
+    states = [det.evaluate(t * 5, _as_window(_pump_noise(rng, 30, flow=105.0)), False).confirmed for t in range(3)]
+    assert states == [False, False, True]
+
+
 # ---------------- diagnóstico ----------------
 @pytest.mark.parametrize("asset_type,variables", [("PUMP", list(PUMP)), ("CNC", list(CNC))])
 def test_each_mode_pattern_is_identified(asset_type, variables):
@@ -125,7 +162,7 @@ def test_priority_examples():
     p = priority(6, 6, 3, "CNC-01", g, hi=0.5, thresholds=CFG["priority_thresholds"])
     assert p["score"] == pytest.approx(162.0) and p["priority"] == "CRITICAL"
 
-# ---------------- casos límite (edge cases - K2) ----------------
+# ---------------- casos límite ----------------
 def test_diagnosis_partial_evidence_when_sensor_fails():
     """Caso Límite 1: Sensor caído/inválido. Solo llega evidencia parcial."""
     dg = Diagnoser("PUMP", list(PUMP), KB)

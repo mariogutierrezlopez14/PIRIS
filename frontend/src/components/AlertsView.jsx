@@ -1,4 +1,4 @@
-// Vista de alertas (§9.1): lista por score con secundarias anidadas + detalle explicable + Crear OT (jefe).
+// Vista de alertas: lista por score con secundarias anidadas + detalle explicable + Crear OT (jefe).
 import { useEffect, useState } from "react";
 import { useStore } from "../store.jsx";
 import { apiFetch } from "../api.js";

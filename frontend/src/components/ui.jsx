@@ -1,4 +1,4 @@
-// Piezas de interfaz compartidas: colores (§9.2), chips, barras y formato de tiempos.
+// Piezas de interfaz compartidas: colores, chips, barras y formato de tiempos.
 export const STATE_COLORS = {
   HEALTHY: "#2e7d32", WARNING: "#f9a825", CRITICAL: "#c62828", OFFLINE: "#9e9e9e", MAINTENANCE: "#1565c0",
 };
@@ -60,7 +60,7 @@ export function hhmmss(ts) {
   return ts ? new Date(ts).toLocaleTimeString("es-ES") : "—";
 }
 
-/** Texto de previsión (§9.1): «flow alcanzará 80 l/min en ~1:50» */
+/** Texto de previsión: «flow alcanzará 80 l/min en ~1:50» */
 export function forecastText(ev, sensors) {
   if (ev?.eta_s == null || !ev?.eta_variable) return null;
   const s = sensors?.find((x) => x.variable === ev.eta_variable);

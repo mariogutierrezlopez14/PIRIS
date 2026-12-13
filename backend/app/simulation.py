@@ -1,4 +1,4 @@
-"""Simulación (FR 6.1 / 6.2, §8.10): catálogo de escenarios, validación de inyecciones y KPIs.
+"""Simulación (FR 6.1 / 6.2): catálogo de escenarios, validación de inyecciones y KPIs.
 
 Catálogo: se deriva de knowledge_base.yaml (no se duplica la lista del simulador):
   - MECHANICAL inyectables = modos mecánicos que no son *_UNKNOWN ni `secondary_candidate`
@@ -13,7 +13,7 @@ KPIs por ejecución (tabla simulation_runs):
   Latencia de detección = first_alert_at - injected_at · Antelación = alarm_limit_at - first_alert_at.
 
 El tracker no depende del código de alertas: escucha los eventos `alert` que se difunden por el
-WebSocket (contrato §6.3), así que funciona en cuanto alerts.py los emita.
+WebSocket, así que funciona en cuanto alerts.py los emita.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 
 log = logging.getLogger("piris.sim")
 
-# Límites de la rampa de degradación (formulario de simulación, §9.1)
+# Límites de la rampa de degradación (formulario de simulación)
 RAMP_S = {"default": 240, "min": 60, "max": 600}
 
 

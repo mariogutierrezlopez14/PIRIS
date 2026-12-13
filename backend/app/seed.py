@@ -1,4 +1,4 @@
-"""Seed (§8.9): vuelca plant_config.yaml y knowledge_base.yaml en las tablas de configuración.
+"""Seed: vuelca plant_config.yaml y knowledge_base.yaml en las tablas de configuración.
 
 Idempotente: `INSERT ... ON CONFLICT DO UPDATE`, así se puede ejecutar en cada arranque del backend.
 - assets, sensors, failure_modes, technicians: upsert (no se borran filas antiguas porque

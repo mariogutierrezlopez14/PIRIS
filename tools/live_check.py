@@ -1,10 +1,10 @@
-"""Prueba en vivo de los 9 escenarios contra la demo arrancada (tareas M1, M2 y M4).
+"""Prueba en vivo de los 9 escenarios contra la demo arrancada.
 
 Uso:  python tools/live_check.py                     (todos, ~25 min con rampa de 240 s)
       python tools/live_check.py --ramp 120          (más corto)
       python tools/live_check.py COMM_LOSS SENSOR_STUCK
 
-1. Escucha MQTT 10 s: 17 topics a ~1 Hz con el payload del §6.1 y sim/status con online=true.
+1. Escucha MQTT 10 s: 17 topics a ~1 Hz con el payload acordado y sim/status con online=true.
 2. Para cada escenario: reset, espera a que la planta esté sana, inyecta por la API y mide:
    - mecánicos: primera alerta (≤ 60 s con rampa 240), diagnóstico correcto y previsión (ETA).
    - sensor/comunicación: detección ≤ 10 s y ninguna alerta mecánica; después repara y espera la recuperación.
@@ -91,7 +91,7 @@ def check_mqtt(host):
     check("MQTT: 17 topics", len(counts) == 17, f"{len(counts)} topics")
     check("MQTT: ~1 mensaje/s por sensor", all(8 <= n <= 12 for n in counts.values()),
           f"{min(counts.values(), default=0)}-{max(counts.values(), default=0)} mensajes en 10 s")
-    check("MQTT: payload §6.1", not bad, f"{len(bad)} incorrectos")
+    check("MQTT: payload", not bad, f"{len(bad)} incorrectos")
     check("MQTT: sim/status", status.get("online") is True, status)
 
 

@@ -1,5 +1,5 @@
-// Panel de simulación (§9.1, F5): escenario → activo (filtrado por tipo) → sensor → rampa,
-// Inyectar / Reparar / Reset, fallos activos con su severidad y tabla de ejecuciones con KPIs (§8.10).
+// Panel de simulación: escenario → activo (filtrado por tipo) → sensor → rampa,
+// Inyectar / Reparar / Reset, fallos activos con su severidad y tabla de ejecuciones con KPIs.
 import { useEffect, useState } from "react";
 import { useStore } from "../store.jsx";
 import { apiFetch } from "../api.js";

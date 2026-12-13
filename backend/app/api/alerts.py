@@ -1,4 +1,4 @@
-"""Rutas REST de alertas y técnicos (FR 3.1–3.2 / §6.2)."""
+"""Rutas REST de alertas y técnicos (FR 3.1–3.2)."""
 from __future__ import annotations
 
 from typing import Literal
@@ -16,7 +16,7 @@ async def list_alerts(
     include_secondary: bool = Query(True, description="Incluir alertas secundarias (cascada)"),
     db=Depends(get_db),
 ):
-    """Lista de alertas ordenadas por score descendente (§6.2)."""
+    """Lista de alertas ordenadas por score descendente."""
     clauses = []
     if status == "open":
         clauses.append("status IN ('ACTIVE', 'IN_PROGRESS')")
@@ -33,7 +33,7 @@ async def list_alerts(
 
 @router.get("/alerts/{alert_id}")
 async def alert_detail(alert_id: int, db=Depends(get_db)):
-    """Detalle completo de una alerta + historial de eventos + alertas hijas (§6.2)."""
+    """Detalle completo de una alerta + historial de eventos + alertas hijas."""
     async with db.pool.acquire() as con:
         row = await con.fetchrow("SELECT * FROM alerts WHERE id = $1", alert_id)
         if row is None:
@@ -56,7 +56,7 @@ async def alert_detail(alert_id: int, db=Depends(get_db)):
 
 @router.get("/technicians")
 async def list_technicians(request: Request):
-    """Lista de técnicos disponibles y especialidades (§6.2)."""
+    """Lista de técnicos disponibles y especialidades."""
     kb = request.app.state.kb
     specialties = kb.get("specialties", {})
     return [

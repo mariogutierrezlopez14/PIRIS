@@ -1,4 +1,4 @@
-// frontend/src/App.jsx — navegación por pestañas (§9.2) y vista Planta (§9.1).
+// frontend/src/App.jsx — navegación por pestañas y vista Planta.
 import { useState } from "react";
 import { useStore } from "./store.jsx";
 import Header from "./components/Header.jsx";

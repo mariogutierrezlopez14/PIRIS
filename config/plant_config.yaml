@@ -17,6 +17,16 @@ timing:
   chattering_max_transitions: 5
   chattering_window_s: 60
 
+# Realismo del simulador: diferencias entre unidades e imperfecciones de medida
+realism:
+  unit_seed: 7                # las diferencias entre unidades son de la planta: no cambian con la semilla de la ejecución
+  unit_offset: 0.02           # el nominal real de cada sensor se desvía hasta ±2 % (por debajo del umbral de síntoma)
+  resolution: {flow: 1.0, pressure: 0.02, vibration: 0.05, bearing_temp: 0.1, current: 0.1,
+               coolant_temp: 0.1, spindle_temp: 0.1, spindle_vib: 0.05, spindle_current: 0.1}
+  spike_prob: 0.0002          # picos aislados (probabilidad por muestra)
+  spike_size: 0.8             # amplitud del pico en múltiplos de max_step: un pico solo no llega a "errático"
+  drop_prob: 0.005            # mensajes perdidos (0,5 %)
+
 priority_thresholds:
   CRITICAL: 150
   WARNING: 60

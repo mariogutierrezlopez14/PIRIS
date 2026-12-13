@@ -1,4 +1,4 @@
-"""Tests unitarios del Gestor de Órdenes de Trabajo y Verificación 120s (K6)."""
+"""Tests unitarios del Gestor de Órdenes de Trabajo y Verificación 120s."""
 import os
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -177,7 +177,7 @@ class _FakeDB:
 
 
 class FakeClock:
-    """Reloj inyectable (§11): avanza a mano en lugar de esperar 120 s reales."""
+    """Reloj inyectable: avanza a mano en lugar de esperar 120 s reales."""
     def __init__(self):
         self.now = datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
 
@@ -264,7 +264,7 @@ async def test_work_order_verification_fail_reopens_alert_as_recurrent(wo_env):
     assert "P-01" not in mgr.verifying
     assert db.state["wos"][wo["id"]]["status"] == "REOPENED"
     assert db.state["wos"][wo["id"]]["reopen_count"] == 1
-    assert db.state["alerts"][1]["status"] == "IN_PROGRESS"     # la alerta sigue en curso (§8.7)
+    assert db.state["alerts"][1]["status"] == "IN_PROGRESS"     # la alerta sigue en curso
     assert db.state["alerts"][1]["recurrent"] is True
 
 

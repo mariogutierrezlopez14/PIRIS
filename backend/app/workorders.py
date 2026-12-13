@@ -1,4 +1,4 @@
-"""Gestor de Órdenes de Trabajo y Verificación Post-Reparación (FR 4.1–4.3 / §8.8)."""
+"""Gestor de Órdenes de Trabajo y Verificación Post-Reparación (FR 4.1–4.3)."""
 from __future__ import annotations
 
 import logging
@@ -13,7 +13,7 @@ def utcnow() -> datetime:
 
 
 class TransitionError(ValueError):
-    """Transición de estado no permitida (la API responde 409, §6.2)."""
+    """Transición de estado no permitida (la API responde 409)."""
 
 
 class WorkOrderManager:
@@ -24,7 +24,7 @@ class WorkOrderManager:
         self.twin = twin
         self.alerts = alerts
         self.kb = kb
-        self.clock = clock                       # inyectable en los tests (§11)
+        self.clock = clock                       # inyectable en los tests
         # OTs actualmente en ventana de verificación: asset_id -> dict WorkOrder
         self.verifying: Dict[str, Dict[str, Any]] = {}
         self.verify_window_s: float = float(twin.tm.get("verification_window_s", 120))
@@ -57,7 +57,7 @@ class WorkOrderManager:
 
     # ---------------------------------------------------------------- transiciones
     async def create(self, alert_id: int, technician_id: str, instructions: Optional[str] = None) -> Dict[str, Any]:
-        """Crea una OT para una alerta abierta y pasa la alerta a IN_PROGRESS (§8.8)."""
+        """Crea una OT para una alerta abierta y pasa la alerta a IN_PROGRESS."""
         if technician_id not in self.tech_names:
             raise LookupError(f"Técnico {technician_id} no encontrado")
 
@@ -181,7 +181,7 @@ class WorkOrderManager:
             )
 
         wo = self._with_name(dict(updated))
-        # Sale de mantenimiento y la verificación se hace SOLO con datos nuevos (§8.8):
+        # Sale de mantenimiento y la verificación se hace SOLO con datos nuevos:
         # sin esto, la ventana y la persistencia del detector arrastran la anomalía anterior.
         self.twin.in_maintenance.discard(wo["asset_id"])
         self.twin.restart_asset(wo["asset_id"])
@@ -192,7 +192,7 @@ class WorkOrderManager:
 
     # ---------------------------------------------------------------- verificación
     async def on_evaluation(self, ev: Any) -> None:
-        """Cada 5 s: decide si la OT en IN_VERIFICATION se reabre, se cierra o sigue (§8.8)."""
+        """Cada 5 s: decide si la OT en IN_VERIFICATION se reabre, se cierra o sigue."""
         wo = self.verifying.get(ev.asset_id)
         if wo is None:
             return
@@ -264,7 +264,7 @@ class WorkOrderManager:
         log.info("OT #%s CERRADA tras verificación correcta en %s", wo["id"], wo["asset_id"])
 
     async def _reopen_work_order(self, wo: Dict[str, Any], verif: Dict[str, Any]) -> None:
-        """Reabre la OT. La alerta sigue IN_PROGRESS y se marca recurrente (máquina de estados §8.7)."""
+        """Reabre la OT. La alerta sigue IN_PROGRESS y se marca recurrente (máquina de estados de la alerta)."""
         self.verifying.pop(wo["asset_id"], None)
         wo["status"] = "REOPENED"
         wo["reopen_count"] = int(wo.get("reopen_count") or 0) + 1

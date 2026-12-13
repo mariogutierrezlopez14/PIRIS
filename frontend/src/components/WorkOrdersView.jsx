@@ -1,4 +1,4 @@
-// Órdenes de trabajo (§9.1). Jefe/operador: tabla de todas. Técnico: «Mis órdenes» con
+// Órdenes de trabajo. Jefe/operador: tabla de todas. Técnico: «Mis órdenes» con
 // Iniciar / Guardar borrador / Completar, aviso «Reparación insuficiente» y cuenta atrás de la verificación.
 import { useEffect, useState } from "react";
 import { useStore } from "../store.jsx";

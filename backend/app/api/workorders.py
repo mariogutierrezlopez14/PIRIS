@@ -1,4 +1,4 @@
-"""Rutas REST de órdenes de trabajo (FR 4.1–4.3 / §6.2).
+"""Rutas REST de órdenes de trabajo (FR 4.1–4.3).
 
 Roles: crear → MANAGER · iniciar / guardar / completar → TECHNICIAN (+ X-Technician-Id).
 Errores: 404 si no existe · 409 si la transición no es válida o la alerta ya tiene OT abierta.
@@ -50,7 +50,7 @@ class WorkOrderComplete(BaseModel):
 
 
 async def _run(coro):
-    """Traduce las excepciones del gestor a códigos HTTP (§6.2)."""
+    """Traduce las excepciones del gestor a códigos HTTP."""
     try:
         return await coro
     except LookupError as exc:
@@ -68,7 +68,7 @@ async def list_work_orders(
     asset_id: Optional[str] = Query(None),
     db=Depends(get_db),
 ):
-    """Listado de órdenes de trabajo con datos de técnico y alerta (§6.2)."""
+    """Listado de órdenes de trabajo con datos de técnico y alerta."""
     filters = {"w.status": status, "w.technician_id": technician_id, "w.asset_id": asset_id}
     clauses, args = [], []
     for col, val in filters.items():
@@ -92,7 +92,7 @@ async def get_work_order(wo_id: int, db=Depends(get_db)):
 
 @router.post("/alerts/{alert_id}/work-orders", status_code=201, dependencies=[require_role("MANAGER")])
 async def create_for_alert(alert_id: int, body: WorkOrderAssign, request: Request, db=Depends(get_db)):
-    """Ruta del contrato §6.2: crea la OT de una alerta."""
+    """Crea la OT de una alerta."""
     return await _run(request.app.state.workorders.create(alert_id, body.technician_id, body.instructions))
 
 
@@ -117,5 +117,5 @@ async def save_work_order(wo_id: int, body: WorkOrderDraft, request: Request, db
 @router.post("/work-orders/{wo_id}/complete")
 async def complete_work_order(wo_id: int, body: WorkOrderComplete, request: Request, db=Depends(get_db),
                               technician_id: str = Depends(current_technician)):
-    """Registra la reparación e inicia la verificación automática (§8.8)."""
+    """Registra la reparación e inicia la verificación automática."""
     return await _run(request.app.state.workorders.complete(wo_id, body.actions, body.components, body.observations))

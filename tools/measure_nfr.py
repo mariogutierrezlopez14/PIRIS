@@ -1,4 +1,4 @@
-"""Mide los requisitos no funcionales para el documento (tarea M5) y escribe docs/nfr_medidos.md.
+"""Mide los requisitos no funcionales y escribe docs/nfr_medidos.md.
 
 Uso (desde la raíz del repo):
     python tools/measure_nfr.py                               # medidas offline (usa replay.py)
@@ -115,7 +115,7 @@ def report(r, lv):
          f"Generado con `python tools/measure_nfr.py` el {datetime.now():%Y-%m-%d}. Los tiempos de detección se miden "
          "en tiempo simulado con `tools/replay.py` (mismo código que el backend, rampa de 240 s, evaluación cada 5 s); "
          "los costes de cómputo son tiempos reales en un portátil.", "",
-         f"Criterios del §10 cumplidos: **{ok}/{len(r['criteria'])}**. "
+         f"Criterios cumplidos: **{ok}/{len(r['criteria'])}**. "
          f"Falsas alarmas en 60 min normales: **{r['fp_alerts']}**.", "",
          "## Detección, diagnóstico y predicción", "",
          "| Escenario | Primera alerta | Diagnóstico correcto | CRITICAL | Límite de alarma | Antelación |",
@@ -129,7 +129,7 @@ def report(r, lv):
         L.append(f"| {sc} | {s(det)} | {n} |")
     L += ["", "## Rendimiento", "", "| Paso | Tiempo medio |", "|---|---|",
           f"| Calidad de dato por mensaje | {r['ingest_us']:.1f} µs |",
-          f"| Evaluación de un activo (Isolation Forest + HI + ETA) | {r['eval_ms']:.1f} ms |",
+          f"| Evaluación de un activo (T²+Q + HI + ETA) | {r['eval_ms']:.1f} ms |",
           f"| Diagnóstico (red bayesiana) | {r['diag_ms']:.2f} ms |",
           f"| Prioridad | {r['prio_us']:.1f} µs |",
           f"| Entrenamiento (60 min simulados + 2 modelos) | {r['train_s']:.1f} s |", "",
