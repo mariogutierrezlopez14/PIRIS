@@ -9,7 +9,7 @@ reparación.
 Simulador ──MQTT──▶ Mosquitto ──▶ Backend FastAPI ──▶ PostgreSQL + TimescaleDB
                                        │ REST /api/v1 + WebSocket /ws
                                        ▼
-                                 Frontend React (Vite, :5173)
+                                 Frontend React (nginx :8080 · Vite :5173 en desarrollo)
 ```
 
 - **Detección:** un modelo PCA con los estadísticos T² de Hotelling y Q (SPE), calibrado con datos normales de
@@ -20,9 +20,9 @@ Simulador ──MQTT──▶ Mosquitto ──▶ Backend FastAPI ──▶ Post
 ## Requisitos
 
 - Docker con Docker Compose.
-- Node.js 18 o superior (frontend).
 - Python 3.13 (la versión de las imágenes Docker), solo para las pruebas, las herramientas de `tools/` y la
   ejecución sin Docker.
+- Node.js 18 o superior, solo para desarrollar la interfaz (la demo la sirve el contenedor `frontend`).
 
 ## Puesta en marcha
 
@@ -33,14 +33,16 @@ docker compose build
 docker compose --profile train run --rm trainer
 #   -> P-01: T²+Q con 4 componentes · CNC-01..03: 3 componentes · «modelo T2QModel OK» para los 4 activos
 
-# 2) Arrancar (mosquitto, db, simulator, backend)
+# 2) Arrancar los 5 servicios (mosquitto, db, simulator, backend, frontend)
 docker compose up -d
-curl localhost:8000/api/v1/assets/state          # valores en vivo a los ~15 s
-python tools/smoke_check.py                      # comprobación de integración
-
-# 3) Frontend
-cd frontend && npm install && npm run dev        # http://localhost:5173
+# -> abrir http://localhost:8080 en el navegador (valores en vivo a los ~15 s)
+python tools/smoke_check.py                      # comprobación de integración (o, sin Python en el equipo:
+#   docker compose run --rm -v "${PWD}/tools:/app/tools" backend python tools/smoke_check.py http://backend:8000)
 ```
+
+El contenedor `frontend` compila la interfaz y la sirve con nginx, que reenvía `/api` y `/ws` al backend: no hace
+falta Node para usar la demo. Para **desarrollar** la interfaz con recarga en caliente:
+`cd frontend && npm install && npm run dev` → http://localhost:5173.
 
 En la pestaña **Simulación** se inyectan fallos (por ejemplo, `PUMP_IMPELLER_WEAR` en P-01 con rampa de 120 s:
 P-01 pasa a amarillo en menos de 60 s y las CNC reciben alertas secundarias) y se reparan.
@@ -134,6 +136,24 @@ docker compose exec mosquitto mosquitto_sub -t 'plant/#' -v | head
 docker compose exec db psql -U piris -c "SELECT sensor_id, count(*) FROM telemetry GROUP BY 1;"
 ```
 
+## Gemelo digital 3D
+
+La pestaña **Planta** abre por defecto el gemelo 3D (Three.js con `@react-three/fiber`). Se puede cambiar al plano 2D,
+que también se usa automáticamente si el navegador no admite WebGL.
+
+- **Escena:** sale de `plant_config.yaml`: la posición `layout: {x, y, z}` de cada activo y el bloque `scene`
+  (escala en metros, cámara inicial, zonas del suelo y capas). La entrega `GET /plant/layout`.
+- **Animación con datos en vivo:**
+  - el rodete de la bomba gira según el caudal;
+  - el refrigerante circula por las tuberías a una velocidad proporcional al caudal de P-01;
+  - las máquinas vibran según su vibración medida;
+  - el husillo de cada CNC gira según su corriente y se pone rojo con la temperatura.
+- **Estado:** anillo en el suelo y torre de luces con los 5 colores; parpadea en CRITICAL. Los sensores no
+  fiables se ven como puntos morados.
+- **Interacción:** arrastrar para rotar, rueda para zoom, botón derecho para desplazar, capas (producción, auxiliar,
+  tuberías, sensores, etiquetas) y clic en un activo para abrir su panel.
+- **Sin red:** modelos hechos con geometrías básicas, sin descargas de modelos ni de fuentes.
+
 ## API REST (`/api/v1`)
 
 | Ruta | Rol | Respuesta |
@@ -176,8 +196,19 @@ backend/app/
 ├── simulation.py   catálogo de escenarios, validación de inyecciones, KPIs
 └── training/       entrenamiento y comprobación de modelos
 simulator/sim/      modelo de planta, generador de datos normales y publicador MQTT
-frontend/src/       interfaz React
+frontend/           interfaz React (gemelo 3D, plano, alertas, OT, simulación) y su contenedor nginx
 config/             planta, base de conocimiento y broker
 db/init/            esquema SQL
 tools/              CI, prueba de aceptación, comprobaciones en vivo, medidas y validación
 ```
+
+## Demo sin red
+
+Con internet, la víspera: `git pull`, `docker compose pull` (imágenes de mosquitto y TimescaleDB),
+`docker compose build` (simulator, backend, frontend) y el entrenamiento si `models/` está vacío.
+Después, **con la wifi desactivada**:
+
+1. Abrir Docker Desktop y esperar a «Engine running».
+2. `docker compose down -v` y `docker compose up -d` (**sin** `--build`: todo está ya en el portátil).
+3. Abrir http://localhost:8080: en menos de 5 min tiene que verse el plano en verde y «Conectado».
+4. Inyectar `PUMP_IMPELLER_WEAR` y comprobar la alerta. Reset.

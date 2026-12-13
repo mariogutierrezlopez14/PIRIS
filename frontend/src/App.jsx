@@ -1,8 +1,10 @@
 // frontend/src/App.jsx — navegación por pestañas y vista Planta.
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { useStore } from "./store.jsx";
 import Header from "./components/Header.jsx";
 import PlantLayout from "./components/PlantLayout.jsx";
+import { hasWebGL } from "./components/webgl.js";
+const Plant3D = lazy(() => import("./components/Plant3D.jsx"));   // three.js solo se carga si se usa el 3D
 import AssetPanel from "./components/AssetPanel.jsx";
 import SimulationPanel from "./components/SimulationPanel.jsx";
 import AlertsView from "./components/AlertsView.jsx";
@@ -25,20 +27,36 @@ function AlertCounters({ onOpen }) {
   );
 }
 
+const WEBGL = hasWebGL();   // CU-1.1 A2: sin aceleración 3D se usa el plano 2D
+
 export default function App() {
   const [view, setView] = useState("planta");
   const [selectedAsset, setSelectedAsset] = useState(null);
+  const [mode, setMode] = useState(WEBGL ? "3d" : "2d");
 
   return (
-    <div style={{ fontFamily: "system-ui", maxWidth: 1280, margin: "0 auto" }}>
+    <div style={{ fontFamily: "system-ui", maxWidth: 1480, margin: "0 auto" }}>
       <Header view={view} setView={setView} />
 
       <main style={{ padding: "0 16px 32px" }}>
         {view === "planta" && (
           <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-            <div style={{ flex: "0 0 520px", position: "sticky", top: 8 }}>
-              <AlertCounters onOpen={() => setView("alertas")} />
-              <PlantLayout onSelect={setSelectedAsset} selected={selectedAsset} />
+            <div style={{ flex: mode === "3d" ? "0 0 720px" : "0 0 520px", position: "sticky", top: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <AlertCounters onOpen={() => setView("alertas")} />
+                <div role="group" aria-label="Vista del plano" style={{ display: "flex", border: "1px solid #ccc", borderRadius: 4, overflow: "hidden" }}>
+                  {[["3d", "Gemelo 3D"], ["2d", "Plano 2D"]].map(([m, label]) => (
+                    <button key={m} disabled={m === "3d" && !WEBGL} onClick={() => setMode(m)} style={{
+                      border: "none", padding: "4px 10px", cursor: "pointer", fontSize: 12, fontWeight: 600,
+                      background: mode === m ? "#1565c0" : "#fff", color: mode === m ? "#fff" : "#333",
+                    }}>{label}</button>
+                  ))}
+                </div>
+              </div>
+              {!WEBGL && <p style={{ fontSize: 12, color: "#c62828" }}>Este navegador no admite 3D (WebGL): se muestra el plano 2D.</p>}
+              {mode === "3d"
+                ? <Suspense fallback={<p>Cargando el gemelo 3D…</p>}><Plant3D onSelect={setSelectedAsset} selected={selectedAsset} /></Suspense>
+                : <PlantLayout onSelect={setSelectedAsset} selected={selectedAsset} />}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               {selectedAsset ? (

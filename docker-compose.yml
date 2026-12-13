@@ -47,6 +47,12 @@ services:
       - ./models:/app/models
       - ./data:/app/data
 
+  # Interfaz: compilada y servida por nginx en http://localhost:8080 (reenvía /api y /ws al backend)
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8080:80"]
+
   # Entrenamiento: genera los datos normales y entrena con la imagen del backend.
   # No arranca con `up`. Se lanza con: docker compose --profile train run --rm trainer
   # Por defecto, un PCA T²+Q por activo; PIRIS_MODEL=iforest entrena un Isolation Forest por tipo (para comparar)
